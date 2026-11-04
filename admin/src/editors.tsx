@@ -28,7 +28,7 @@ export function CourseEditor({course,db,onSave,onClose}:{course:Course;db:Databa
       if(!db.courses.some(c=>c.id===draft.id)){setError('请先保存考试草稿，再配置题库。');setTab('题库');return;}
       setBusy(true);
       try{
-        const enabled=(await api.examQuestions()).items.filter(q=>q.courseId===draft.id&&q.active!==false);
+        const enabled=(await api.questionList(draft.id)).items.filter(q=>q.courseId===draft.id&&q.active!==false);
         const points=enabled.reduce((sum,q)=>sum+q.points,0);
         if(!enabled.length||points!==100){setError(`发布考试需要启用试题合计100分，当前${enabled.length}题、${points}分。`);setTab('题库');return;}
         setPublishQuestionSummary({count:enabled.length,points});

@@ -32,6 +32,35 @@ export function Empty({
     </div>
   );
 }
+/** 列表读取中的统一占位：角色为 status，读屏会在数据到位前播报一次。 */
+export function Loading({ text = "正在加载内容…" }: { text?: string }) {
+  return (
+    <p role="status" className="notice">
+      {text}
+    </p>
+  );
+}
+/** 列表读取失败：说明原因并给出重试入口，不让页面停在空白表格上。 */
+export function ErrorState({
+  message,
+  retry,
+  action = "重试",
+}: {
+  message: string;
+  retry?: () => void;
+  action?: string;
+}) {
+  return (
+    <div role="alert" className="list-error">
+      <p className="error-message">{message}</p>
+      {retry && (
+        <button className="button" onClick={retry}>
+          {action}
+        </button>
+      )}
+    </div>
+  );
+}
 export function PageTitle({
   eyebrow,
   title,

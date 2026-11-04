@@ -1,0 +1,154 @@
+/* Prototype: account space, platform console and organization management shell. */
+.proto-identity-switch select {
+  max-width: 150px;
+}
+.proto-login-panel {
+  width: 520px;
+}
+.proto-account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.proto-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  text-align: left;
+  color: var(--ink);
+}
+.proto-account:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.proto-account > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.proto-account strong {
+  display: block;
+  font-size: 14px;
+}
+.proto-account small {
+  display: block;
+  margin-top: 3px;
+  color: var(--faint);
+}
+.proto-account em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--brand);
+  white-space: nowrap;
+}
+.proto-account > svg {
+  color: var(--faint);
+}
+.proto-login-footer {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.proto-search {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.proto-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+.proto-inline-form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.proto-inline-form .search-input {
+  flex: 1;
+  min-width: 240px;
+  width: auto;
+}
+.proto-denied {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 34px 28px;
+  color: var(--muted);
+}
+.proto-denied > svg {
+  color: #b9852c;
+}
+.proto-denied h2 {
+  color: var(--ink);
+}
+.proto-denied .button {
+  margin-top: 8px;
+}
+.proto-danger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 24px;
+  padding: 18px;
+  border: 1px solid #ffd6d0;
+  border-radius: 10px;
+  background: #fff7f6;
+}
+.proto-danger strong {
+  color: var(--danger);
+  font-size: 14px;
+}
+.proto-danger p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.proto-danger-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.row-actions select {
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 8px;
+  background: #fff;
+  font-size: 13px;
+}
+.audit-list .person-avatar {
+  flex-shrink: 0;
+}
+@media (max-width: 650px) {
+  .proto-danger {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .proto-form-actions {
+    justify-content: stretch;
+    flex-direction: column-reverse;
+  }
+  .proto-form-actions .button {
+    width: 100%;
+  }
+}

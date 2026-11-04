@@ -1,7 +1,7 @@
 import {useDiscardConfirmation} from './discard-confirmation';
 import { randomId } from '../../shared/random-id.ts';
 import { useEffect, useRef, useState } from 'react';
-import { Building2, Loader2, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
+import { Building2, Loader2, MailCheck, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
 import * as api from './api';
 import type { Course, Member, Knowledge } from './domain';
 import { Badge, Field, Modal } from './ui';
@@ -15,9 +15,9 @@ export function IntegrationDialog({courses,knowledge,onClose,onDataChange,canCon
  const[providerBusy,setProviderBusy]=useState(false);const[authorBusy,setAuthorBusy]=useState(false);
  const load=async()=>{setError('');try{const[s,j]=await Promise.all([api.integrationStatus(),api.generationJobs()]);setStatus(s);setJobs(j.items);}catch(e){setError((e as Error).message);}};
  useEffect(()=>{void load();},[]);
- return <Modal wide title="AI 课堂服务" description="从资料生成课堂草稿，审核后再发布给学员。" closeDisabled={busy||providerBusy||authorBusy} onClose={()=>{if(busy||providerBusy||authorBusy)return;if(discard.pending){discard.cancel();return;}discard.request(authorDirty,onClose,'大纲有未保存的修改，关闭后将放弃。','放弃修改并关闭');}} footer={discard.confirmation||<button className="button" disabled={busy||providerBusy||authorBusy} onClick={()=>void load()}><RefreshCw size={16}/>刷新连接与任务</button>}>
+ return <Modal wide title="AI 课堂服务" description="从资料生成课堂草稿，审核后再发布给学员。" closeDisabled={busy||providerBusy||authorBusy} onClose={()=>{if(busy||providerBusy||authorBusy)return;if(discard.pending){discard.cancel();return;}discard.request(authorDirty,onClose,'制课内容有未保存的修改，关闭后将放弃。','放弃修改并关闭');}} footer={discard.confirmation||<button className="button" disabled={busy||providerBusy||authorBusy} onClick={()=>void load()}><RefreshCw size={16}/>刷新连接与任务</button>}>
  <fieldset disabled={discard.pending} style={{border:0,padding:0,margin:0,minWidth:0}}><div className="ai-workspace-tabs" role="tablist" aria-label="AI 课堂服务视图">
-  {([['author','资料制课'],['provider','模型设置'],['bridge','兼容桥接']] as const).filter(([id])=>id!=='provider'||canConfigure).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={view===id} className={view===id?'active':''} onClick={()=>{if(view===id||busy||providerBusy||authorBusy)return;discard.request(authorDirty,()=>setView(id),'大纲有未保存的修改，切换视图后将放弃。','放弃修改并切换');}}>{label}</button>)}
+  {([['author','资料制课'],['provider','模型设置'],['bridge','兼容桥接']] as const).filter(([id])=>id!=='provider'||canConfigure).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={view===id} className={view===id?'active':''} onClick={()=>{if(view===id||busy||providerBusy||authorBusy)return;discard.request(authorDirty,()=>setView(id),'制课内容有未保存的修改，切换视图后将放弃。','放弃修改并切换');}}>{label}</button>)}
  </div>
  {view==='author'&&<LocalAuthoringPanel canConfigure={canConfigure} courses={courses} knowledge={knowledge} onDataChange={onDataChange} onBusyChange={setAuthorBusy} onDirtyChange={setAuthorDirty}/>}
  {view==='provider'&&canConfigure&&<AIProviderPanel onBusyChange={setProviderBusy}/>}
@@ -32,6 +32,12 @@ export function IntegrationDialog({courses,knowledge,onClose,onDataChange,canCon
 export function AccountDialog({member,onClose,onSaved}:{member:Member;onClose:()=>void;onSaved:()=>Promise<void>}){
  const[email,setEmail]=useState('');const[password,setPassword]=useState('');const[busy,setBusy]=useState(false);const[error,setError]=useState('');
  return <Modal title={`开通账号 · ${member.name}`} description={`角色：${member.role}；账号开通后按此角色访问服务。`} onClose={()=>!busy&&onClose()} footer={<button type="submit" form="provision-account" className="button primary" disabled={busy}>{busy?'正在开通':'开通登录账号'}</button>}><form id="provision-account" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{await api.provisionAccount(member.id,email,password);await onSaved();onClose();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}><Field label="登录邮箱"><input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></Field><Field label="初始密码（至少12位）"><input type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={password} onChange={e=>setPassword(e.target.value)}/></Field>{error&&<div className="error-message" role="alert">{error}</div>}<p className="notice">密码由服务端加盐散列保存。请通过安全渠道交给成员，成员可调用修改密码接口更新。</p></form></Modal>;
+}
+export function InviteDialog({member,onClose,onSaved}:{member:Member;onClose:()=>void;onSaved:()=>Promise<void>}){
+ const[email,setEmail]=useState('');const[busy,setBusy]=useState(false);const[error,setError]=useState('');const[sent,setSent]=useState(false);
+ return <Modal title={`邀请加入 · ${member.name}`} description={`角色：${member.role}；邀请链接 7 天内有效，仅可使用一次。`} onClose={()=>!busy&&onClose()} footer={sent?<button className="button primary" onClick={onClose}>完成</button>:<button type="submit" form="invite-member" className="button primary" disabled={busy}>{busy?'正在发送':'发送邀请'}</button>}>
+  {sent?<div className="notice" role="status"><MailCheck size={18}/><p>邀请邮件已发送至 {email}。邮件包含设置登录密码的一次性链接；开发环境未配置 SMTP 时写入 backend/data/outbox。</p></div>:<form id="invite-member" onSubmit={async e=>{e.preventDefault();setBusy(true);setError('');try{await api.inviteMember(member.id,email.trim());setSent(true);await onSaved();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}><Field label="成员登录邮箱"><input type="email" required maxLength={254} value={email} onChange={e=>setEmail(e.target.value)}/></Field>{error&&<div className="error-message" role="alert">{error}</div>}<p className="notice">邀请由成员自己设置密码，管理员无需代设，也不用通过聊天工具传递初始密码。</p></form>}
+ </Modal>;
 }
 export function TenantDialog({onClose,onSaved}:{onClose:()=>void;onSaved:(id:string)=>Promise<void>}){
  const[name,setName]=useState('');const[shortName,setShortName]=useState('');const[departments,setDepartments]=useState('管理部');const[busy,setBusy]=useState(false);const[error,setError]=useState('');

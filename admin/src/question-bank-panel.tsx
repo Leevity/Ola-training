@@ -33,7 +33,7 @@ export function QuestionBankPanel({
     try {
       await api.bootstrap();
       setItems(
-        (await api.examQuestions()).items.filter(
+        (await api.questionList(courseId)).items.filter(
           (q) => q.courseId === courseId,
         ),
       );

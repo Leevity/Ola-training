@@ -19,7 +19,7 @@ test('角色入口、深链接和只读列表与服务端权限一致，平台�
  const buttons=()=>[...document.querySelectorAll('button')];const button=text=>buttons().find(b=>b.textContent.trim()===text);
  const nav=()=>[...document.querySelectorAll('nav[aria-label="管理端导航"] a')].map(a=>a.getAttribute('href'));
  try{
-  await render('内容作者','overview',true);assert.deepEqual(nav(),['#overview','#courses','#knowledge']);assert.equal(button('新建任务'),undefined);assert.equal(button('添加组织成员'),undefined);assert.match(document.querySelector('main').textContent,/当前角色：内容作者/);
+  await render('内容作者','overview',true);assert.deepEqual(nav(),['#overview','#courses','#knowledge','#platform']);assert.equal(button('新建任务'),undefined);assert.equal(button('添加组织成员'),undefined);assert.match(document.querySelector('main').textContent,/当前角色：内容作者/);
   for(const route of ['tasks','members','reports','settings']){await render('内容作者',route,true);assert.match(document.querySelector('main').textContent,/当前角色无法访问/);assert.equal(document.querySelector('main table'),null);assert.ok(button('返回工作台'));}
   await render('内容作者','courses');assert.ok(button('新建课程'));assert.ok(button('编辑'));await act(async()=>button('预览').click());assert.ok(button('编辑课程'));
   await render('部门管理员','overview');assert.deepEqual(nav(),['#overview','#courses','#tasks','#members','#reports']);assert.equal(button('AI 课堂能力模型配置与资料制课'),undefined);assert.match(document.querySelector('main').textContent,/查看验收部/);
