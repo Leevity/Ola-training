@@ -1,6 +1,6 @@
 import { PortalProvider, usePortal } from "./portal";
-import { Page, Topbar, Empty, useRoute } from "./ui";
-import { CourseDetail, Records, Messages, RankPage } from "./pages";
+import { Page, Topbar, Empty, useRoute } from "./mobile-ui";
+import { CourseDetail, Records, Messages, RankPage } from "./mobile-pages";
 import {
   HomePage,
   CourseCenter,
@@ -11,7 +11,7 @@ import {
 } from "./restored-pages";
 import {GrowthPage} from "./growth-page";
 import { AssistantScreen } from "./assistant-screen";
-import { StudyPage, ExamRules, ExamPage, TrainingPage } from "./workflows";
+import { StudyPage, ExamRules, ExamPage, TrainingPage } from "./mobile-workflows";
 function Routes() {
   const { path, params, go, back } = useRoute(),
     { data } = usePortal();

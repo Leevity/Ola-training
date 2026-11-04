@@ -84,3 +84,23 @@ H5匹配正在等待的requestId；未知、重复、无效结果被忽略。60�
 宿主请通过v1 back/navigate/logout命令请求操作，不要直接销毁WebView。用户取消时result.payload.ok=false，message表示已取消且未保存内容仍保留；宿主不得把该结果当成成功退出，也不得随即强制关闭。根页返回同样先检查，取消时不会发送back-at-root。
 
 navigation通知在页面守卫处理后读取最终URL，防止先报告离开、随后页面取消；关闭桥接后排队通知不再发出。取消原生浏览器hash返回时采用replaceState恢复当前页面，可能重写被访问的历史条目，具体WebView返回栈仍需实机验证。本次新增取消返回/导航/退出与最终地址消息顺序测试均为fake host协议证据，不是实际App验收。
+
+## 语音对练与麦克风
+
+语音对练使用浏览器录音能力（`getUserMedia` + `MediaRecorder`），要求页面处于安全上下文。宿主必须满足三项，否则训练页会提示「当前访问方式不支持录音」并保留键盘输入：
+
+1. **HTTPS**：WebView 加载的地址必须是 HTTPS；`http://` 与 `file://` 都会让 `navigator.mediaDevices` 不可用。
+2. **权限声明**：iOS 在 `Info.plist` 增加 `NSMicrophoneUsageDescription`（中文说明如「用于语音对练录音」）；Android 在 `AndroidManifest.xml` 声明 `android.permission.RECORD_AUDIO`，并在运行时请求。
+3. **WebView 放行**：Android 需 `WebChromeClient.onPermissionRequest` 对 `RESOURCE_AUDIO_CAPTURE` 调 `request.grant(request.getResources())`；iOS 需 `WKUIDelegate` 的 `requestMediaCapturePermissionFor` 返回 `.grant`。播放服务端 TTS 音频时，`WKWebView` 还需 `configuration.mediaTypesRequiringUserActionForPlayback = []`（或 `setMediaPlaybackRequiresUserGesture(false)`），否则客户语音要点两次才能播放。
+
+能力协商：H5 在 `ready` 消息的 `payload.capabilities` 中新增 `"microphone"`（当前由页面探测结果决定，宿主可据此决定是否显示录音相关引导）。宿主未声明或不支持时，页面只显示「请更新 App 或使用键盘输入」，不会出现录音按钮点击无反应的空白状态。
+
+录音格式由浏览器决定：Chromium 产出 `audio/webm;codecs=opus`，Safari/iOS 产出 `audio/mp4`。单条上限 60 秒、8 MB，超出由前端自动停止并由服务端再次校验。录音先落服务端对象存储再异步识别，识别失败时音频保留、可点「重试识别」，不需要重新录音。
+
+宿主验收（必须实机完成，不能用桌面浏览器代替）：
+
+1. 首次点击录音弹出系统麦克风授权；拒绝后页面提示改用键盘输入，不再重复弹窗骚扰。
+2. 按住说话 → 松开 → 显示转写与语速/停顿/填充词 → 客户语音自动播放。
+3. 切后台 30 秒回到前台，录音按钮仍可用；正在录音时切后台会结束本轮并提示重录。
+4. 弱网或断网时上传失败提示可重试，且录音 Blob 不丢失。
+5. 复盘页可播放录音并「删除我的录音」，删除后转写仍保留。

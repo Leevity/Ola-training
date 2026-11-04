@@ -61,7 +61,6 @@ H5 原有主页面组件位于 `src/restored-pages.tsx`，详情与流程拆分�
 ## 代码位置
 
 - `src/App.tsx`：路由、页面与交互状态。
-- `src/mock.ts`：仅保留原版参考数据，正式业务使用后端与共享客户端类型。
 - `src/styles.css`：令牌、公共组件、首页、课程与任务。
 - `src/details.css`：任务和课程详情、学习／训练／考试流程。
 - `src/social.css`：ola、我的、排行榜和相关页面。

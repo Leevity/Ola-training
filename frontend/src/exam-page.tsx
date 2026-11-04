@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, CircleAlert, Clock3, ChevronRight } from "lucide-react";
 import * as api from "@ola/learner-client";
 import type { Attempt } from "@ola/learner-client/types";
-import { Page, Topbar, FixedAction, Progress } from "./ui";
+import { useOfflineGuard } from "@ola/classroom-ui/app-boundary";
+import { Page, Topbar, FixedAction, Progress } from "./mobile-ui";
 import { usePortal, useRemote, Loading, ErrorState } from "./portal";
-import { secondsLeft, examEntry } from "./domain";
+import { secondsLeft, examEntry } from "../../shared/learner-domain.ts";
 
 const labels = {
   single: "单选题",
@@ -38,6 +39,7 @@ export function ExamPage({
     [cardOpen, setCardOpen] = useState(false),
     [showResults, setShowResults] = useState(false),
     [now, setNow] = useState(Date.now());
+  const offlineReason = useOfflineGuard()();
   useEffect(() => {
     if (
       summary?.status === "graded" &&
@@ -329,6 +331,13 @@ export function ExamPage({
         <small>{saveStatus}</small>
         <Progress value={(answered / attempt.paper.questions.length) * 100} />
       </div>
+      {offlineReason && (
+        <div className="page-gutter" role="alert">
+          <p className="notice">
+            考试作答需要联网保存：{offlineReason}。恢复连接后请重试保存，再提交试卷。
+          </p>
+        </div>
+      )}
       {left === 0 && <div className="page-gutter" role="status"><p className="notice">考试时间已结束，不能继续修改答案。{busy ? '正在提交已保存的答案。' : '请确认已保存的答案已成功提交。'}</p>{!busy && !locked && !error && <button className="primary-button" onClick={() => void submit(true)}>提交已保存的答案</button>}</div>}
       {error && (
         <div className="page-gutter">
@@ -424,7 +433,7 @@ export function ExamPage({
         </button>
         <button
           className="primary-button"
-          disabled={busy || (locked && left > 0)}
+          disabled={busy || (locked && left > 0) || (Boolean(offlineReason) && left > 0)}
           onClick={() =>
             index === attempt.paper.questions.length - 1
               ? setConfirm(true)

@@ -7,12 +7,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
-  Bell,
-  Bot,
   Box,
   NotebookText,
-  BookOpen,
-  CheckCircle2,
   ChevronRight,
   Clock3,
   Home as HomeIcon,
@@ -24,7 +20,11 @@ import type {
   Course as BusinessCourse,
   Overview,
 } from "@ola/learner-client/types";
-import { percent } from "./domain";
+import { percent } from '../../shared/learner-domain.ts';
+import {
+  Empty as SharedEmpty,
+  Progress as SharedProgress,
+} from '@ola/classroom-ui/learner-ui';
 export const asset = (name: string) => `/assets/${name}`;
 export type Course = BusinessCourse & {
   progress: number;
@@ -47,7 +47,6 @@ export const displayCourse = (
         : undefined,
 });
 export type MainTab = "home" | "courses" | "whale" | "tasks" | "my";
-type Message = { side: "me" | "ai"; text: string; time: string };
 const mainTabs: { id: MainTab; label: string; Icon: typeof HomeIcon }[] = [
   { id: "home", label: "首页", Icon: Box },
   { id: "courses", label: "课程", Icon: NotebookText },
@@ -55,7 +54,6 @@ const mainTabs: { id: MainTab; label: string; Icon: typeof HomeIcon }[] = [
   { id: "tasks", label: "任务", Icon: ListChecks },
   { id: "my", label: "我的", Icon: UserRound },
 ];
-const initials = { learn: "学习", train: "训练", exam: "考试" };
 const courseAction = { learn: "开始学习", train: "开始训练", exam: "开始考试" };
 export function useRoute() {
   const [route, setRoute] = useState(
@@ -82,19 +80,8 @@ export function useRoute() {
   return { path, params: new URLSearchParams(query), go, back };
 }
 
-export function Progress({
-  value,
-  className = "",
-}: {
-  value: number;
-  className?: string;
-}) {
-  return (
-    <div className={`progress ${className}`}>
-      <i style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
-    </div>
-  );
-}
+/** The H5 apps render the same accessible bar as the PC learner. */
+export const Progress = SharedProgress;
 export function SectionTitle({
   title,
   action,
@@ -217,12 +204,16 @@ export function Empty({
   onAction?: () => void;
 }) {
   return (
-    <div className="empty">
-      <CheckCircle2 size={34} />
-      <strong>{title}</strong>
-      <p>{hint}</p>
-      {action && <button onClick={onAction}>{action}</button>}
-    </div>
+    <SharedEmpty
+      title={title}
+      hint={hint}
+      action={action}
+      onAction={onAction}
+      className="empty"
+      actionClassName=""
+      actionIcon={null}
+      iconSize={34}
+    />
   );
 }
 

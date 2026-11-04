@@ -9,7 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { LearnerAssistant } from "@ola/classroom-ui/assistant";
-import { Page } from "./ui";
+import { Page } from "./mobile-ui";
 import { usePortal } from "./portal";
 const icons = {
   history: <Clock3 />,

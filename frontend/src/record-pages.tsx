@@ -3,9 +3,11 @@ import {routeChoice,choiceRoute} from '../../shared/learner-navigation';
 import {keepListScroll} from '../../shared/learner-list-scroll';
 import { Bell, ChevronRight, Clock3, FileText, Trophy } from "lucide-react";
 import * as api from "@ola/learner-client";
-import { asset, CourseCard, displayCourse, Empty, Page, Topbar } from "./ui";
+import { asset, CourseCard, displayCourse, Empty, Page, Topbar } from "./mobile-ui";
 import { usePortal, useRemote, Loading, ErrorState } from "./portal";
-import { percent, dateTime, key } from "./domain";
+import { useHistoryPage } from '@ola/classroom-ui/history-page';
+import { useOfflineGuard } from '@ola/classroom-ui/app-boundary';
+import { percent, dateTime, key } from '../../shared/learner-domain.ts';
 type Nav = { go: (path: string) => void; back: () => void };
 export function Records({ go, back, mode }: Nav & { mode: string }) {
   const { data,session } = usePortal();
@@ -17,16 +19,19 @@ export function Records({ go, back, mode }: Nav & { mode: string }) {
       status === "all" ||
       (status === "done" ? percent(c, data) === 100 : percent(c, data) < 100),
   );
-  const training = data.training.filter(
-    (t) =>
-      status === "all" ||
-      (status === "active" ? t.status === "active" : t.status !== "active"),
+  // 工作台只带最近 50 条；历史页按页读取，筛选直接下推到服务端。
+  const filter = status === "all" ? "" : status === "active" ? "active" : "-active";
+  const trainingPage = useHistoryPage(
+    mode === "history" && type === "training" ? `training:${filter}` : null,
+    (offset) => api.trainingHistory(offset, filter || undefined),
   );
-  const attempts = data.attempts.filter(
-    (a) =>
-      status === "all" ||
-      (status === "active" ? a.status === "active" : a.status !== "active"),
+  const examPage = useHistoryPage(
+    mode === "history" && type === "exam" ? `exam:${filter}` : null,
+    (offset) => api.attemptHistory(offset, filter || undefined),
   );
+  const training = trainingPage.items;
+  const attempts = examPage.items;
+  const page = mode === "history" ? (type === "training" ? trainingPage : examPage) : null;
   return (
     <Page go={go} className="detail-page">
       <Topbar
@@ -126,6 +131,8 @@ export function Records({ go, back, mode }: Nav & { mode: string }) {
                   <ChevronRight size={16} />
                 </button>
               ))
+            ) : trainingPage.loading ? (
+              <Loading />
             ) : (
               <Empty title="暂无训练记录" hint="开始训练后会保存在这里" />
             )
@@ -155,6 +162,8 @@ export function Records({ go, back, mode }: Nav & { mode: string }) {
                 <ChevronRight size={16} />
               </button>
             ))
+          ) : examPage.loading ? (
+            <Loading />
           ) : (
             <Empty title="暂无考试记录" hint="开始考试后会保存在这里" />
           )
@@ -171,6 +180,18 @@ export function Records({ go, back, mode }: Nav & { mode: string }) {
         ) : (
           <Empty title="暂无符合条件的课程" hint="可切换状态查看其他课程" />
         )}
+        {page && page.error && <ErrorState message={page.error} retry={page.retry} />}
+        {page && page.hasMore && !page.error && (
+          <button
+            className="history-more"
+            disabled={page.loadingMore}
+            onClick={page.loadMore}
+          >
+            {page.loadingMore
+              ? "正在加载…"
+              : `加载更多（已显示 ${page.items.length} / ${page.total}）`}
+          </button>
+        )}
       </main>
     </Page>
   );
@@ -180,11 +201,14 @@ export function Messages({ go, back }: Nav) {
   const [busy, setBusy] = useState(false),[error,setError]=useState(''),
     [tab,setTab]=useState(()=>routeChoice(location.hash,'tab',['all','unread'],'all'));
   const mounted=useRef(true),pending=useRef(false),retry=useRef<{ids:string[];href?:string}>({ids:[]});
+  // 已读状态要同步到服务端，离线时先挡住，恢复后再标记。
+  const offlineReason=useOfflineGuard()();
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   useEffect(()=>keepListScroll(session.user.tenantId+':'+session.user.memberId),[]);
   const list=data.notifications.filter(n=>tab==='all'||!n.read);
   const read = async (ids: string[], href?: string) => {
     if (pending.current) return;
+    if (offlineReason) { setError(offlineReason); return; }
     pending.current=true;
     setBusy(true);setError('');retry.current={ids:[...ids],href};
     try {
@@ -206,8 +230,9 @@ export function Messages({ go, back }: Nav) {
         back={back}
         action={
           <button
-            disabled={busy || !data.notifications.some((n) => !n.read)}
+            disabled={busy || Boolean(offlineReason) || !data.notifications.some((n) => !n.read)}
             className="text-action"
+            title={offlineReason}
             onClick={() =>
               void read(
                 data.notifications.filter((n) => !n.read).map((n) => n.id),

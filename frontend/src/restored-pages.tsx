@@ -26,7 +26,7 @@ import {
   Recommendation,
   SectionTitle,
   Topbar,
-} from "./ui";
+} from "./mobile-ui";
 import { usePortal } from "./portal";
 import {
   percent,
@@ -38,7 +38,7 @@ import {
   nextLearningCourse,
   phaseActivity,
   taskActivityHint,
-} from "./domain";
+} from "../../shared/learner-domain.ts";
 type Nav = { go: (path: string) => void; back: () => void };
 const kinds: Kind[] = ["learn", "train", "exam"];
 const modes = ["人机训练", "跟读训练", "演讲训练"];
@@ -46,29 +46,31 @@ const modes = ["人机训练", "跟读训练", "演讲训练"];
 export function HomePage({ go }: Nav) {
   const { data, session } = usePortal();
   const [banner, setBanner] = useState(0);
+  // 轮播与专区全部来自「运营管理」配置：未配置时整块不渲染，不再用硬编码图片兜底。
+  const banners = data.home?.banners ?? [];
+  const section = data.home?.sections[0];
+  const bannerCount = banners.length;
   useEffect(() => {
-    const timer = setInterval(() => setBanner((v) => (v + 1) % 2), 4800);
+    if (bannerCount < 2) {
+      setBanner(0);
+      return;
+    }
+    const timer = setInterval(() => setBanner((v) => (v + 1) % bannerCount), 4800);
     return () => clearInterval(timer);
-  }, []);
+  }, [bannerCount]);
   const todo = data.tasks.filter(
     (t) => !["已完成", "已到期", "未开始"].includes(taskStatus(t, data)),
   );
   const candidate = nextLearningCourse(data);
   const resume =
     candidate && percent(candidate, data) > 0 ? candidate : undefined;
-  const banners = [
-    {
-      image: "home-banner-mobile.webp",
-      title: "AI 助力成长",
-      sub: "每天进步一点点",
-    },
-    {
-      image: "home-resume-hero.webp",
-      title: "学会表达，练好服务",
-      sub: "从今天的任务开始",
-    },
-  ];
   const tenant = session.tenants.find((t) => t.id === session.user.tenantId);
+  const featured = section
+    ? section.courseIds
+        .map((courseId) => data.courses.find((c) => c.id === courseId))
+        .filter((c): c is NonNullable<typeof c> => Boolean(c) && c!.kind === section.kind)
+    : [];
+  const open = (href: string) => go(href.startsWith('#/') ? href.slice(1) : href);
   return (
     <Page tab="home" go={go} className="home-page">
       <header className="home-header">
@@ -89,18 +91,23 @@ export function HomePage({ go }: Nav) {
         </div>
       </header>
       <div className="home-scroll">
-        <button className="home-carousel" onClick={() => go("/courses")}>
-          <img src={asset(banners[banner].image)} alt="" />
-          <span className="carousel-copy">
-            <strong>{banners[banner].title}</strong>
-            <small>{banners[banner].sub}</small>
-          </span>
-          <span className="carousel-dots">
-            {banners.map((_, i) => (
-              <i key={i} className={banner === i ? "active" : ""} />
-            ))}
-          </span>
-        </button>
+        {banners.length > 0 && (
+          <button
+            className="home-carousel"
+            onClick={() => open(banners[Math.min(banner, banners.length - 1)].href)}
+          >
+            <img src={asset(banners[Math.min(banner, banners.length - 1)].image)} alt="" />
+            <span className="carousel-copy">
+              <strong>{banners[Math.min(banner, banners.length - 1)].title}</strong>
+              <small>{banners[Math.min(banner, banners.length - 1)].sub}</small>
+            </span>
+            <span className="carousel-dots">
+              {banners.map((item, i) => (
+                <i key={item.id} className={banner === i ? "active" : ""} />
+              ))}
+            </span>
+          </button>
+        )}
         <section className="surface-section todo-section">
           <SectionTitle
             title={`今日待办 (${todo.length})`}
@@ -157,13 +164,13 @@ export function HomePage({ go }: Nav) {
         )}
         <section className="home-courses">
           <SectionTitle
-            title={`${tenant?.shortName || "企业"}专区`}
+            title={section?.title || `${tenant?.shortName || "企业"}专区`}
             action="查看更多课程"
             onAction={() => go("/courses")}
           />
-          {data.courses.some(c=>c.kind==='learn') ? (
+          {featured.length ? (
             <div className="course-grid">
-              {data.courses.filter(c=>c.kind==='learn').slice(0, 4).map((c) => (
+              {featured.slice(0, 4).map((c) => (
                 <CourseCard
                   key={key(c)}
                   course={displayCourse(c, data)}
@@ -172,7 +179,10 @@ export function HomePage({ go }: Nav) {
               ))}
             </div>
           ) : (
-            <Empty title="暂无可学习课程" hint="管理员发布后会出现在这里" />
+            <Empty
+              title="暂无推荐课程"
+              hint="管理员在运营管理里配置专区后会出现在这里"
+            />
           )}
         </section>
       </div>

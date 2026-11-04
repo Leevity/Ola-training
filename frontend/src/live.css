@@ -200,38 +200,6 @@
   font-size: 16px;
 }
 
-.download-resource {
-  min-width: 0;
-}
-.download-resource button {
-  font: inherit;
-  cursor: pointer;
-}
-.download-resource button:disabled {
-  cursor: wait;
-  opacity: 0.65;
-}
-.download-error {
-  color: var(--danger);
-  font-size: 13px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  margin: 8px 0;
-}
-.download-resource .resource-link {
-  border: 0;
-  background: transparent;
-  text-align: left;
-}
-
-.source-card > .download-resource {
-  display: block;
-}
-.download-resource .download-error {
-  color: var(--danger);
-  display: block;
-  margin: 8px 0;
-}
 /* Native modal keeps keyboard and assistive technology in the confirmation. */
 .mobile-confirmation {
   border: 1px solid var(--line);

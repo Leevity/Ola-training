@@ -1,34 +1,18 @@
-import { KnowledgeDownload } from "./knowledge-download";
+import { KnowledgeDownload } from "./mobile-knowledge-download";
 import {routeChoice,choiceRoute} from '../../shared/learner-navigation';
 import { useEffect,useState } from "react";
-import {
-  Bell,
-  BookOpen,
-  CheckCircle2,
-  ChevronRight,
-  Clock3,
-  FileText,
-  Search,
-  Star,
-  UserRound,
-} from "lucide-react";
+import { BookOpen, ChevronRight, Clock3, FileText, Star } from "lucide-react";
 import * as api from "@ola/learner-client";
-import type { Course, Task } from "@ola/learner-client/types";
+import type { Course } from "@ola/learner-client/types";
 import {
-  asset,
-  CourseCard,
   courseImageFallback,
-  displayCourse,
-  Empty,
   FixedAction,
   Page,
-  Progress,
-  SectionTitle,
   Topbar,
-  type MainTab,
-} from "./ui";
+} from "./mobile-ui";
 import { usePortal, useRemote, Loading, ErrorState } from "./portal";
-import { percent, taskPercent, taskStatus, labels, dateTime, examEntry } from "./domain";
+import { useOfflineGuard } from "@ola/classroom-ui/app-boundary";
+import { percent, labels, examEntry } from '../../shared/learner-domain.ts';
 type Nav = { go: (path: string) => void; back: () => void };
 export function CourseDetail({
   id,
@@ -40,6 +24,8 @@ export function CourseDetail({
     remote = useRemote(() => api.course(id, version), [id, version]);
   const [tab, setTab] = useState(()=>routeChoice(location.hash,'tab',['目录','简介','评价'],'目录')),
     [busy, setBusy] = useState(false);
+  // 开始训练与收藏都要写服务端；离线时先挡住，恢复后由用户重新点击。
+  const offlineReason = useOfflineGuard()();
   useEffect(()=>setTab(routeChoice(location.hash,'tab',['目录','简介','评价'],'目录')),[location.hash]);
   if (remote.error)
     return (
@@ -52,6 +38,10 @@ export function CourseDetail({
   const c = remote.value;
   const start = async () => {
     if (busy) return;
+    if (offlineReason) {
+      notify(offlineReason);
+      return;
+    }
     setBusy(true);
     try {
       if (c.kind === "learn") go(`/content/${c.id}?v=${c.version}`);
@@ -76,6 +66,8 @@ export function CourseDetail({
             className="icon-button"
             aria-label={data.favorites.includes(c.id) ? "取消收藏" : "收藏课程"}
             aria-pressed={data.favorites.includes(c.id)}
+            disabled={Boolean(offlineReason)}
+            title={offlineReason}
             onClick={() =>
               void api
                 .favorite(c.id, !data.favorites.includes(c.id))
@@ -218,7 +210,7 @@ export function CourseDetail({
           </main>
         </>
       )}
-      <FixedAction disabled={busy} onClick={() => void start()}>
+      <FixedAction disabled={busy || Boolean(offlineReason)} onClick={() => void start()}>
         {busy
           ? "正在处理…"
           : c.kind === "exam"
@@ -244,6 +236,8 @@ export function Reviews({ course: c }: { course: Course }) {
   const [rating, setRating] = useState(own?.rating || 5),
     [comment, setComment] = useState(own?.comment || ""),
     [busy, setBusy] = useState(false);
+  // 评价要落库：离线时禁用提交，恢复后由用户重新点击。
+  const offlineReason = useOfflineGuard()();
   return (
     <div className="reviews">
       <h3>学员评价</h3>
@@ -284,6 +278,10 @@ export function Reviews({ course: c }: { course: Course }) {
           onSubmit={async (e) => {
             e.preventDefault();
             if (busy) return;
+            if (offlineReason) {
+              notify(offlineReason);
+              return;
+            }
             setBusy(true);
             try {
               await api.review(c.id, c.version, rating, comment);
@@ -321,7 +319,11 @@ export function Reviews({ course: c }: { course: Course }) {
               onChange={(e) => setComment(e.target.value)}
             />
           </label>
-          <button className="primary-button" disabled={busy}>
+          <button
+            className="primary-button"
+            disabled={busy || Boolean(offlineReason)}
+            title={offlineReason}
+          >
             提交评价
           </button>
         </form>

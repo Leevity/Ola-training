@@ -2,12 +2,12 @@ import { ConfirmationDialog } from "./confirmation-dialog";
 import { useEffect,useState } from "react";
 import {routeChoice,choiceRoute} from '../../shared/learner-navigation';
 import {keepListScroll} from '../../shared/learner-list-scroll';
-import {dateTime} from './domain';
+import {dateTime} from '../../shared/learner-domain.ts';
 import { CheckCircle2, ChevronRight } from "lucide-react";
 import type { Course } from "@ola/learner-client/types";
-import { Page, Topbar, Empty, SectionTitle } from "./ui";
+import { Page, Topbar, Empty, SectionTitle } from "./mobile-ui";
 import { usePortal } from "./portal";
-import { Reviews } from "./pages";
+import { Reviews } from "./mobile-pages";
 type Nav = { go: (path: string) => void; back: () => void };
 export function GrowthPage({ go, back }: Nav) {
   const { data,session } = usePortal();

@@ -1,13 +1,13 @@
 import { randomId } from '../../shared/random-id.ts';
 import { ClassroomLoading } from '@ola/classroom-ui/loading';
-import { protectUnsaved } from "../../shared/navigation-guard";
-import { KnowledgeDownload } from "./knowledge-download";
+
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, FileText, Send } from "lucide-react";
+import { Check, ChevronRight, FileText } from "lucide-react";
 import * as api from "@ola/learner-client";
-import { Page, Topbar, FixedAction, Progress, Empty } from "./ui";
+import { Page, Topbar, FixedAction, Empty } from "./mobile-ui";
 import { usePortal, useRemote, Loading, ErrorState } from "./portal";
-import { percent, safeVideo, firstIncompleteLesson, examEntry } from "./domain";
+import { useOfflineGuard } from "@ola/classroom-ui/app-boundary";
+import { safeVideo, firstIncompleteLesson, examEntry } from '../../shared/learner-domain.ts';
 const ClassroomSession = lazy(() =>
   import("@ola/classroom-ui/session").then((m) => ({
     default: m.ClassroomSession,
@@ -30,6 +30,8 @@ export function StudyPage({
     [activityHint,setActivityHint]=useState(''),
     [finished, setFinished] = useState(false);
   const events = useRef(new Map<string, string>());
+  // 完成课时要写进度；离线时禁用按钮，避免点击后只得到超时错误。
+  const offlineReason = useOfflineGuard()();
   useEffect(() => {
     if (!remote.value) return;
     const first = remote.value.lessons.findIndex(
@@ -70,6 +72,10 @@ export function StudyPage({
     );
   const complete = async () => {
     if (busy) return;
+    if (offlineReason) {
+      notify(offlineReason);
+      return;
+    }
     setBusy(true);
     try {
       let event = events.current.get(l.id);
@@ -205,6 +211,7 @@ export function StudyPage({
         disabled={
           busy ||
           finished ||
+          Boolean(offlineReason) ||
           (l.format === "AI课堂" && (!ready||!activityComplete)) ||
           (l.format === "视频链接" && !safeVideo(l.content))
         }
@@ -226,6 +233,8 @@ export function ExamRules({
   const { data, notify } = usePortal(),
     remote = useRemote(() => api.course(id, version), [id, version]);
   const [busy, setBusy] = useState(false);
+  // 开始考试要落库并占用一次考试机会；离线时先挡住。
+  const offlineReason = useOfflineGuard()();
   if (remote.error)
     return (
       <Page go={go}>
@@ -271,10 +280,14 @@ export function ExamRules({
         </div>
       </main>
       <FixedAction
-        disabled={busy}
+        disabled={busy || Boolean(offlineReason)}
         onClick={async () => {
           if (busy) return;
           if(exam.exhausted&&exam.latest){go(`/exam/${exam.latest.id}`);return;}
+          if (offlineReason) {
+            notify(offlineReason);
+            return;
+          }
           setBusy(true);
           try {
             const a = await api.startExam(c);

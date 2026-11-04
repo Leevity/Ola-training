@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { percent, taskPercent, taskStatus, secondsLeft, safeVideo } from '../src/domain.ts';
+import { percent, taskPercent, taskStatus, secondsLeft, safeVideo } from '../../shared/learner-domain.ts';
 const course = { id: 'c1', version: 2, kind: 'learn', lessons: [{ id: 'one' }, { id: 'two' }] };
 const data = {
   completed: [],
