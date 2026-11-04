@@ -9,8 +9,16 @@
     "./styles.css": "./src/styles.css",
     "./session": "./src/session.tsx",
     "./loading": "./src/loading.tsx",
+    "./learner-ui": "./src/learner-ui.tsx",
+    "./learner-ui.css": "./src/learner-ui.css",
+    "./knowledge-download": "./src/knowledge-download.tsx",
     "./assistant": "./src/assistant.tsx",
-    "./assistant.css": "./src/assistant.css"
+    "./assistant.css": "./src/assistant.css",
+    "./voice": "./src/voice-recorder.tsx",
+    "./voice.css": "./src/voice.css",
+    "./app-boundary": "./src/app-boundary.tsx",
+    "./app-boundary.css": "./src/app-boundary.css",
+    "./history-page": "./src/history-page.ts"
   },
   "dependencies": {
     "@ola/learner-client": "workspace:*",
@@ -19,6 +27,7 @@
     "@openmaic/editor": "workspace:*",
     "dompurify": "^3.2.0",
     "katex": "^0.16.33",
+    "lucide-react": "^0.468.0",
     "motion": "^12.0.0",
     "tailwindcss": "^4.1.0"
   },

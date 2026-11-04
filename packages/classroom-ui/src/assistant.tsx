@@ -326,7 +326,7 @@ export function LearnerAssistant({
                 </time>
                 <div className="assistant-user-row">
                   <p>{m.text}</p>
-                  <img src="/assets/default-avatar.png" alt={user.name} />
+                  <img src="/assets/default-avatar.webp" alt={user.name} />
                 </div>
                 <div className="assistant-answer-row">
                   <img src="/assets/ola-app-icon.png" alt="ola" />

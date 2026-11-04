@@ -129,10 +129,15 @@ export function learningSummary(
     pendingTasks: data.tasks.filter(
       (t) => taskStatus(t, data, today) !== "已完成",
     ).length,
-    trainingCount: data.training.filter((t) => t.status !== "active").length,
-    passedExams: data.attempts.filter(
-      (a) => a.status === "graded" && a.passed === true,
-    ).length,
+    // 服务端给了累计总数就用它：工作台的 attempts/training 只带最近 50 条，
+    // 用数组长度会把「累计训练次数」读成最多 50。
+    trainingCount:
+      data.stats?.training ??
+      data.training.filter((t) => t.status !== "active").length,
+    passedExams:
+      data.stats?.passedExams ??
+      data.attempts.filter((a) => a.status === "graded" && a.passed === true)
+        .length,
     effectiveTasks: effective.length,
     effectiveDone,
     taskCompletion: effective.length

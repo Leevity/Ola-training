@@ -24,7 +24,9 @@ export function ClassroomSession({
     [error, setError] = useState(""),
     [status, setStatus] = useState(""),
     [busy, setBusy] = useState(false),
-    [canRetry, setCanRetry] = useState(false);
+    [canRetry, setCanRetry] = useState(false),
+    // 互动组件由服务端出 HTML（短时 token），父页面才能保持 script-src 'self'。
+    [widgetSrc, setWidgetSrc] = useState<string | null>(null);
   const writer = useRef<SceneWriter | null>(null),
     latest = useRef<SceneState | null>(null),
     saved = useRef<SceneState | null>(null),
@@ -124,6 +126,24 @@ export function ClassroomSession({
       document.removeEventListener("visibilitychange", visibility);
     };
   }, []);
+  const interactive = (scene as { type?: string } | null)?.type === 'interactive';
+  useEffect(() => {
+    setWidgetSrc(null);
+    if (!interactive) return;
+    let live = true;
+    void api
+      .widgetToken(courseId, version, sceneId)
+      .then((value) => {
+        if (live) setWidgetSrc(value.url);
+      })
+      .catch(() => {
+        // 拿不到 token 时不回落到 srcDoc：收紧 CSP 后内联脚本会被静默拦掉。
+        if (live) setWidgetSrc(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [interactive, courseId, version, sceneId]);
   const save = (state: SceneState) => {
     latest.current = state;
     onReadyChange?.(false);
@@ -202,12 +222,19 @@ export function ClassroomSession({
           </p>
         </div>
       )}
-      <ScenePlayer
-        scene={scene}
-        state={runtime.state}
-        onStateChange={save}
-        disabled={Boolean(error) || busy}
-      />
+      {interactive && !widgetSrc ? (
+        <div role="alert" className="maic-error">
+          课件暂时无法显示，请稍后重新打开课时。
+        </div>
+      ) : (
+        <ScenePlayer
+          scene={scene}
+          state={runtime.state}
+          onStateChange={save}
+          disabled={Boolean(error) || busy}
+          widgetSrc={widgetSrc}
+        />
+      )}
     </>
   );
 }

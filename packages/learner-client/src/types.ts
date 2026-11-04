@@ -35,6 +35,12 @@ export type TrainingSummary = {
 };
 export type Notice = { id: string; title: string; text: string; at: string; href: string; read: boolean };
 export type Review = { courseId: string; version: number; rating: number; comment: string };
+/** 运营管理里配置的首页布局：未配置时三个数组都为空，组件层整块不渲染。 */
+export type HomeLayout = {
+  banners: { id: string; title: string; sub: string; image: string; href: string }[];
+  sections: { id: string; title: string; kind: 'learn' | 'train' | 'exam'; courseIds: string[] }[];
+  recommendations: string[];
+};
 export type Overview = {
   courses: Course[];
   tasks: Task[];
@@ -42,9 +48,13 @@ export type Overview = {
   progress: Progress[];
   attempts: AttemptSummary[];
   training: TrainingSummary[];
+  /** 累计口径：`attempts`/`training` 只带最近若干条，统计不能靠数组长度。 */
+  stats?: { training: number; passedExams: number };
   favorites: string[];
   reviews: Review[];
   notifications: Notice[];
+  /** 运营管理配置的轮播/专区/推荐位；未配置时缺省。 */
+  home?: HomeLayout;
 };
 export type Question = {
   id: string;
@@ -67,19 +77,69 @@ export type Attempt = {
   expiresAt: string;
   paper: { questions: Question[]; passScore: number };
 };
+export type TrainingMetrics = {
+  charsPerMinute: number;
+  charCount: number;
+  speakingMs: number;
+  pauseCount: number;
+  pauseMs: number;
+  fillerCount: number;
+  fillerDensity: number;
+  confidence: number | null;
+};
+export type TrainingMessage = {
+  id: string;
+  text: string;
+  created_at: string;
+  speaker: 'learner' | 'ai';
+  audioUrl: string | null;
+  transcript: string | null;
+  metrics: TrainingMetrics | null;
+};
+export type AutoScore = {
+  content: {
+    score: number;
+    breakdown: { item: string; score: number; comment: string }[];
+    keyPoints: { point: string; hit: boolean }[];
+  };
+  pronunciation: number | null;
+  fluency: number;
+  total: number;
+  weights: { content: number; pronunciation: number; fluency: number };
+  summary: string;
+  skippedMessages: number;
+  scoredAt: string;
+  autoPass: boolean | null;
+};
 export type Training = {
   course?: {id:string;title:string;version:number;role?:string;objective?:string;rubric?:string;trainingMode?:string};
+  voice?: { enabled: boolean; retentionDays: number; autoPassScore: number | null };
   session: {
     id: string;
     course_id: string;
     course_version: number;
     status: string;
     score: number | null;
-    evaluation: { feedback: string; passed: boolean } | null;
+    evaluation: { feedback: string; passed: boolean; scoreAdjustment?: number } | null;
     created_at: string;
+    auto_score?: AutoScore | null;
   };
-  messages: { id: string; text: string; created_at: string }[];
+  messages: TrainingMessage[];
 };
+export type UtteranceResult = {
+  messageId: string;
+  transcript: string | null;
+  transcriptConfidence: number | null;
+  metrics: TrainingMetrics | null;
+  audioUrl: string;
+  durationMs: number | null;
+  needsRetry: boolean;
+  replayed?: boolean;
+  latencyMs?: number;
+  notice?: string;
+  error?: { code: string; message: string };
+};
+export type TrainingReply = { reply: { id: string; text: string; audioAssetId: string | null; audioUrl: string | null } };
 export type Source = {
   type: 'course' | 'knowledge';
   id: string;

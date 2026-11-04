@@ -1,0 +1,117 @@
+/* Push-to-talk recorder and server TTS playback, shared by PC learner and H5. */
+.voice-recorder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.voice-record-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.voice-record-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--tap, 44px);
+  min-width: 132px;
+  padding: 0 16px;
+  border: 1px solid var(--brand);
+  border-radius: 999px;
+  background: var(--brand-soft, #eaf2ff);
+  color: var(--brand, #246bfe);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.voice-record-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.voice-record-button.recording {
+  border-color: var(--danger);
+  background: #fdecec;
+  color: var(--danger);
+}
+.voice-record-timer {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.voice-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.voice-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.voice-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--brand);
+  border-radius: 10px;
+  background: var(--brand-soft, #eaf2ff);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.65;
+  max-width: 560px;
+}
+.voice-notice p {
+  margin: 0;
+}
+.voice-notice-accept {
+  align-self: flex-start;
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--brand);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.voice-audio-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  color: var(--muted);
+}
+.voice-audio {
+  height: 34px;
+  max-width: 260px;
+}
+.voice-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}

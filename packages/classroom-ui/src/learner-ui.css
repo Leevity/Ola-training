@@ -1,0 +1,34 @@
+/* Styles that belong to the shared learner primitives.
+   Both apps used to repeat these rules verbatim; keeping them next to the
+   component means the download button cannot drift between PC and H5. */
+.download-resource {
+  min-width: 0;
+}
+.download-resource button {
+  font: inherit;
+  cursor: pointer;
+}
+.download-resource button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.download-error {
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+.download-resource .resource-link {
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.source-card > .download-resource {
+  display: block;
+}
+.download-resource .download-error {
+  color: var(--danger);
+  display: block;
+  margin: 8px 0;
+}

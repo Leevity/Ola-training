@@ -6,33 +6,49 @@ import type { PPTCodeElement, CodeLine } from '@openmaic/dsl';
 
 // ==================== Shiki Singleton ====================
 
+// [OLA PATCH] Fine-grained shiki bundle. `import('shiki')` pulls the full bundle,
+// whose 250+ language modules all became lazy chunks in the host build (~9 MB of
+// text the classroom never uses). Each language below is its own static dynamic
+// import so bundlers can still split it, and only these 17 ship.
+//
+// The JavaScript regex engine replaces the oniguruma wasm engine: it produces
+// byte-identical HTML for all 17 grammars (verified against the wasm engine) and
+// removes a ~600 KB wasm chunk that a mobile WebView would otherwise download.
+const CODE_LANGUAGES = {
+  python: () => import('shiki/langs/python.mjs'),
+  javascript: () => import('shiki/langs/javascript.mjs'),
+  typescript: () => import('shiki/langs/typescript.mjs'),
+  json: () => import('shiki/langs/json.mjs'),
+  go: () => import('shiki/langs/go.mjs'),
+  rust: () => import('shiki/langs/rust.mjs'),
+  java: () => import('shiki/langs/java.mjs'),
+  c: () => import('shiki/langs/c.mjs'),
+  cpp: () => import('shiki/langs/cpp.mjs'),
+  html: () => import('shiki/langs/html.mjs'),
+  css: () => import('shiki/langs/css.mjs'),
+  bash: () => import('shiki/langs/bash.mjs'),
+  sql: () => import('shiki/langs/sql.mjs'),
+  yaml: () => import('shiki/langs/yaml.mjs'),
+  markdown: () => import('shiki/langs/markdown.mjs'),
+  jsx: () => import('shiki/langs/jsx.mjs'),
+  tsx: () => import('shiki/langs/tsx.mjs'),
+};
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let highlighterPromise: Promise<any> | null = null;
 
 function getHighlighter() {
   if (!highlighterPromise) {
-    highlighterPromise = import('shiki').then(({ createHighlighter }) =>
-      createHighlighter({
-        themes: ['github-light'],
-        langs: [
-          'python',
-          'javascript',
-          'typescript',
-          'json',
-          'go',
-          'rust',
-          'java',
-          'c',
-          'cpp',
-          'html',
-          'css',
-          'bash',
-          'sql',
-          'yaml',
-          'markdown',
-          'jsx',
-          'tsx',
-        ],
+    highlighterPromise = Promise.all([
+      import('shiki/core'),
+      import('shiki/engine/javascript'),
+      import('shiki/themes/github-light.mjs'),
+      Promise.all(Object.values(CODE_LANGUAGES).map((load) => load())),
+    ]).then(([core, engine, theme, langs]) =>
+      core.createHighlighterCore({
+        themes: [theme.default],
+        langs: langs.map((loaded) => loaded.default),
+        engine: engine.createJavaScriptRegexEngine({ forgiving: true }),
       }),
     );
   }
