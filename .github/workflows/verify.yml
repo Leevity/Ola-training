@@ -1,0 +1,148 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Upstream OpenMAIC packages must exist before the backend and the three
+      # frontends can typecheck against them.
+      - name: Build OpenMAIC source packages
+        run: pnpm run build:maic
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Format changed files
+        run: node scripts/check-format.mjs ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
+
+      - name: Build backend and frontends
+        run: pnpm --filter ola-training-backend build && pnpm --filter ola-training-admin build && pnpm --filter ola-training-learner build && pnpm --filter ola-training build
+
+      - name: Test
+        run: pnpm run test
+
+  # Backend tests against a real PostgreSQL 16: schema bootstrap, migrations and
+  # the seed-data upgrade path. Kept out of `pnpm verify` so a machine without
+  # Docker can still run the fast suite.
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ola_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      OLA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ola_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build OpenMAIC source packages
+        run: pnpm run build:maic
+
+      - name: Backend integration tests
+        run: pnpm run test:integration
+
+  # Playwright covers the flows that unit tests cannot: login and forced password
+  # change, invitations, voice practice against a local fixture ASR/TTS, authoring
+  # pause/retry, exam submission and cross-device progress. Runs on main and on
+  # pull requests labelled `e2e` only.
+  e2e:
+    if: github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'e2e')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build OpenMAIC source packages
+        run: pnpm run build:maic
+
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        run: pnpm run test:e2e
+
+  # The four production images must build from a clean checkout. Nothing is pushed:
+  # publishing stays a manual, signed release step.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend
+            dockerfile: backend/Dockerfile
+          - name: admin
+            dockerfile: admin/Dockerfile
+          - name: learner
+            dockerfile: learner/Dockerfile
+          - name: mobile
+            dockerfile: frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build ${{ matrix.name }} image
+        run: docker build --file ${{ matrix.dockerfile }} --tag ola-training-${{ matrix.name }}:ci .
