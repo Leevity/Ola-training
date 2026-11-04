@@ -1,6 +1,7 @@
 import { KnowledgeDownload } from './knowledge-download';
 import {withReturnTo,returnDestination,routeChoice,choiceRoute} from '../../shared/learner-navigation';
 import {learningHistory} from '../../shared/learner-history';
+import {useHistoryPage} from '@ola/classroom-ui/history-page';
 import {keepListScroll} from '../../shared/learner-list-scroll';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
@@ -51,8 +52,9 @@ import {
   examEntry,
   taskActivityHint,
   courseEntry,
-} from './domain';
+} from '../../shared/learner-domain.ts';
 import { Cover, Empty, ErrorState, Loading, Modal, PageTitle, ProgressBar } from './ui';
+import { useOfflineGuard } from '@ola/classroom-ui/app-boundary';
 
 export function CourseCard({ course }: { course: Course }) {
   const { data, go } = usePortal();
@@ -589,6 +591,8 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
   const [tab, setTab] = useState(()=>routeChoice(location.hash,'tab',['intro','outline','reviews'],'intro')),
     [busy, setBusy] = useState(false),
     [rules, setRules] = useState(false);
+  // 开始考试与收藏都要落库；离线时禁用，避免出现「已经进入考试」的假象。
+  const offlineReason = useOfflineGuard()();
   const c = remote.value;
   if (remote.error) return <ErrorState message={remote.error} retry={remote.retry} />;
   if (!c) return <Loading />;
@@ -596,6 +600,10 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
     favorite = data.favorites.includes(id);
   const exam=examEntry(c,data);
   const start = async () => {
+    if (offlineReason) {
+      notify(offlineReason, true);
+      return;
+    }
     setBusy(true);
     try {
       if (c.kind === 'learn') go(withReturnTo(`/content/${c.id}?v=${c.version}`,location.hash));
@@ -622,7 +630,8 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
       <PageTitle title="课程详情" back={() => go(returnDestination(location.hash,'/courses'))}>
         <button
           className={'btn ' + (favorite ? 'selected' : '')}
-          disabled={busy}
+          disabled={busy || Boolean(offlineReason)}
+          title={offlineReason}
           onClick={async () => {
             setBusy(true);
             await run(
@@ -798,9 +807,6 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
             <dt>内容版本</dt>
             <dd>v{c.version}</dd>
           </dl>
-          {c.kind === 'train' && (
-            <div className="notice">当前支持文字练习与人工评价；自动对练和语音评分暂未开通。</div>
-          )}
           {c.knowledgeIds.length > 0 && (
             <>
               <h3>关联学习资料</h3>
@@ -1061,11 +1067,18 @@ export function History() {
   useEffect(()=>keepListScroll(user.tenantId+':'+user.memberId),[]);
   const [tab, setTab] = useState(()=>routeChoice(location.hash,'tab',['learn','train','exam'],'learn'));
   const lessons = learningHistory(data);
+  // 工作台只带最近 50 条训练/考试；长历史由分页接口补齐，切到对应页签才发请求。
+  const trainingPage = useHistoryPage(tab === 'train' ? 'train' : null, (offset) =>
+    api.trainingHistory(offset),
+  );
+  const examPage = useHistoryPage(tab === 'exam' ? 'exam' : null, (offset) =>
+    api.attemptHistory(offset),
+  );
   const rows =
     tab === 'learn'
       ? lessons
       : tab === 'train'
-        ? data.training.map((t) => ({
+        ? trainingPage.items.map((t) => ({
             id: t.id,
             version:t.version,
             title: t.title,
@@ -1078,7 +1091,7 @@ export function History() {
                   : `${t.score} 分 · ${t.status === 'completed' ? '已通过' : '继续加油'}`,
             href: `/${t.status === 'active' ? 'training' : 'recap'}/${t.id}`,
           }))
-        : data.attempts.map((a) => ({
+        : examPage.items.map((a) => ({
             id: a.id,
             version:a.version,
             title: a.title,
@@ -1091,6 +1104,7 @@ export function History() {
                   : `${a.score} 分 · ${a.passed ? '已通过' : '未通过'}`,
             href: '/exam/' + a.id,
           }));
+  const page = tab === 'learn' ? null : tab === 'train' ? trainingPage : examPage;
   return (
     <>
       <PageTitle title="学习记录" description="学习过程与结果，随时回顾。" />
@@ -1126,6 +1140,8 @@ export function History() {
               <ChevronRight size={18} />
             </button>
           ))
+        ) : page?.loading ? (
+          <Loading />
         ) : (
           <Empty
             title="还没有学习记录"
@@ -1135,16 +1151,36 @@ export function History() {
           />
         )}
       </div>
+      {page && rows.length > 0 && (page.error || page.hasMore) && (
+        <div className="history-more">
+          {page.error ? (
+            <p role="alert">{page.error}</p>
+          ) : (
+            <p>
+              已显示 {rows.length} / {page.total} 条
+            </p>
+          )}
+          <button
+            className="btn"
+            disabled={page.loadingMore}
+            onClick={page.error ? page.retry : page.loadMore}
+          >
+            {page.loadingMore ? '正在加载…' : page.error ? '重新加载' : '加载更多'}
+          </button>
+        </div>
+      )}
     </>
   );
 }
 export function Growth() {
-  const { data, go, run, refresh,user } = usePortal();
+  const { data, go, run, refresh,user,notify } = usePortal();
   useEffect(()=>keepListScroll(user.tenantId+':'+user.memberId),[]);
   const [edit, setEdit] = useState<Course | null>(null),
     [rating, setRating] = useState(5),
     [comment, setComment] = useState(''),
     [busy, setBusy] = useState(false);
+  // 课程评价要落库：离线时禁用保存，恢复后由用户重新点击。
+  const offlineReason = useOfflineGuard()();
   const [tab, setTab] = useState(()=>routeChoice(location.hash,'tab',['ability','reviews'],'ability'));
   const evaluated = data.training.filter(
     (t) => ['completed', 'failed'].includes(t.status) && t.score !== null,
@@ -1266,8 +1302,13 @@ export function Growth() {
           footer={
             <button
               className="btn primary"
-              disabled={busy}
+              disabled={busy || Boolean(offlineReason)}
+              title={offlineReason}
               onClick={async () => {
+                if (offlineReason) {
+                  notify(offlineReason, true);
+                  return;
+                }
                 setBusy(true);
                 const result = await run(async () => {
                   await api.review(edit.id, edit.version, rating, comment);

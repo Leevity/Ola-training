@@ -3,19 +3,23 @@ import {Bell,Check,ChevronRight} from 'lucide-react';
 import * as api from './api';
 import {usePortal} from './context';
 import {Empty,PageTitle} from './ui';
-import {dateTime} from './domain';
+import {dateTime} from '../../shared/learner-domain.ts';
 import {withReturnTo,routeChoice,choiceRoute} from '../../shared/learner-navigation';
 import {keepListScroll} from '../../shared/learner-list-scroll';
+import {useOfflineGuard} from '@ola/classroom-ui/app-boundary';
 
 export function Messages(){
  const {data,go,refresh,user,notify}=usePortal();
  const [tab,setTab]=useState(()=>routeChoice(location.hash,'tab',['all','unread'],'all'));
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ // 已读状态要同步到服务端，离线时先挡住，恢复后再标记。
+ const offlineReason=useOfflineGuard()();
  const mounted=useRef(true),pending=useRef(false),retry=useRef<{ids:string[];href?:string}>({ids:[]});
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  useEffect(()=>keepListScroll(user.tenantId+':'+user.memberId),[]);
  const read=async(ids:string[],href?:string)=>{
   if(pending.current)return;
+  if(offlineReason){setError(offlineReason);return;}
   pending.current=true;
   const source=location.hash;
   setBusy(true);setError('');retry.current={ids:[...ids],href};
@@ -29,7 +33,7 @@ export function Messages(){
  const list=data.notifications.filter(n=>tab==='all'||!n.read);
  return <>
   <PageTitle title="站内消息" description="与你相关的任务和学习结果。">
-   <button className="btn" disabled={busy||!data.notifications.some(n=>!n.read)} onClick={()=>void read(data.notifications.filter(n=>!n.read).map(n=>n.id))}><Check size={16}/>全部已读</button>
+   <button className="btn" disabled={busy||Boolean(offlineReason)||!data.notifications.some(n=>!n.read)} title={offlineReason} onClick={()=>void read(data.notifications.filter(n=>!n.read).map(n=>n.id))}><Check size={16}/>全部已读</button>
   </PageTitle>
   <div className="plain-tabs message-tabs">
    <button disabled={busy} className={tab==='all'?'selected':''} onClick={()=>{setTab('all');go(choiceRoute(location.hash,{tab:'all'}));}}>全部消息</button>

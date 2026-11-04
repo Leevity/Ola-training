@@ -2,13 +2,14 @@ import { randomId } from '../../shared/random-id.ts';
 import { ClassroomLoading } from '@ola/classroom-ui/loading';
 import {returnDestination} from '../../shared/learner-navigation';
 import {registerLeaveGuard,protectUnsaved} from '../../shared/navigation-guard';
+import { useOfflineGuard } from '@ola/classroom-ui/app-boundary';
+import { AudioClip, VoiceMetricsLine, VoiceRecorder, type VoiceClip } from '@ola/classroom-ui/voice';
 import { lazy, Suspense } from 'react';
 const ClassroomLesson=lazy(()=>import('./classroom-lesson').then(module=>({default:module.ClassroomLesson})));
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  BookOpen,
   Check,
   CheckCircle2,
   CircleAlert,
@@ -19,18 +20,18 @@ import {
   Headphones,
   Lightbulb,
   Loader2,
-  MessageCircle,
   Play,
   Printer,
   Send,
+  Trash2,
   ShieldCheck,
   Square,
   Volume2,
 } from 'lucide-react';
 import * as api from './api';
 import { usePortal, useRemote } from './context';
-import type { Attempt, Course, Question, Training } from './types';
-import { dateTime, key, percent, safeVideo, secondsLeft, firstIncompleteLesson, examEntry } from './domain';
+import type { Attempt, Course } from './types';
+import { dateTime, percent, safeVideo, secondsLeft, firstIncompleteLesson, examEntry } from '../../shared/learner-domain.ts';
 import { Empty, ErrorState, Loading, Modal, PageTitle, ProgressBar } from './ui';
 
 function DocumentBody({ text }: { text: string }) {
@@ -270,6 +271,8 @@ export function ExamPage({ id }: { id: string }) {
     [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
     [now, setNow] = useState(Date.now());
+  // 考试作答必须联网落库：离线时禁用交卷，恢复后先重试保存再提交。
+  const offlineReason = useOfflineGuard()();
   const writer=useRef<api.ExamAnswerWriter|null>(null);
   const answersRef = useRef<Attempt['answers']>({});
   const revision = useRef(0),
@@ -523,6 +526,7 @@ export function ExamPage({ id }: { id: string }) {
           </button>
         </div>
       )}
+      {offlineReason&&<p className="notice" role="alert">考试作答需要联网保存：{offlineReason}。恢复连接后请先重试保存，再提交答卷。</p>}
       {remaining===0&&<p className="notice" role="status">{busy?'考试时间已结束，正在提交已保存的答案。':'考试时间已结束，不能继续修改。请确认已保存的答案提交成功。'}</p>}
       <div className="exam-layout">
         <section className="question-panel">
@@ -541,7 +545,7 @@ export function ExamPage({ id }: { id: string }) {
                 ? '请选择一个答案'
                 : '请在下方填写答案'}
           </p>
-          <fieldset disabled={busy || remaining === 0 || writer.current?.locked} className="answer-options">
+          <fieldset disabled={busy || remaining === 0 || writer.current?.locked || Boolean(offlineReason)} className="answer-options">
             <legend className="sr-only">{q.title}</legend>
             {['single', 'multiple', 'boolean'].includes(q.type) ? (
               q.options.map((o) => (
@@ -612,7 +616,7 @@ export function ExamPage({ id }: { id: string }) {
             已作答 <i />
             未作答
           </p>
-          <button className="btn primary full" disabled={busy||writer.current?.locked} onClick={() => setConfirm(true)}>
+          <button className="btn primary full" disabled={busy||writer.current?.locked||Boolean(offlineReason)} onClick={() => setConfirm(true)}>
             {busy ? <Loader2 className="spin" size={16} /> : <CheckCircle2 size={16} />}{' '}
             {busy ? '正在提交' : '提交答卷'}
           </button>
@@ -628,7 +632,7 @@ export function ExamPage({ id }: { id: string }) {
               <button className="btn" onClick={() => setConfirm(false)}>
                 继续作答
               </button>
-              <button className="btn primary" onClick={() => void submit(remaining === 0)}>
+              <button className="btn primary" disabled={Boolean(offlineReason)} onClick={() => void submit(remaining === 0)}>
                 确认提交
               </button>
             </>
@@ -650,12 +654,18 @@ export function TrainingPage({ id }: { id: string }) {
   const [course, setCourse] = useState<Course | null>(null),
     [text, setText] = useState(''),
     [busy, setBusy] = useState(false),
+    [voiceBusy, setVoiceBusy] = useState(false),
+    [mode, setMode] = useState<'voice' | 'text'>('voice'),
     [confirm, setConfirm] = useState(false),
     [hints, setHints] = useState(false),
     [perspective, setPerspective] = useState('顾问'),
     [now, setNow] = useState(Date.now()),
     [speaking, setSpeaking] = useState(false),
-    [round, setRound] = useState(0);
+    [round, setRound] = useState(0),
+    [voiceError, setVoiceError] = useState(''),
+    [retryId, setRetryId] = useState('');
+  // 离线时保存与结束一律禁用：表达要落库才算数，让用户以为已保存比直接报错更糟。
+  const offlineReason = useOfflineGuard()();
   const draftText=useRef(text);draftText.current=text;
   useEffect(()=>protectUnsaved(()=>Boolean(draftText.current.trim()),'训练表达尚未保存，离开可能丢失内容。请先保存表达或结束训练，仍要离开？'),[]);
   const messageId = useRef(randomId());
@@ -686,9 +696,12 @@ export function TrainingPage({ id }: { id: string }) {
     title = t.course?.title || data.training.find((t) => t.id === id)?.title || course?.title || '场景训练';
   if (s.status !== 'active') return <RecapPage id={id} />;
   const elapsed = Math.max(0, Math.floor((now - Date.parse(s.created_at)) / 60000));
+  const working = busy || Boolean(voiceBusy);
+  const blocked = working || Boolean(offlineReason);
+  const voiceEnabled = Boolean(t.voice?.enabled);
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || busy) return;
+    if (!text.trim() || blocked) return;
     setBusy(true);
     try {
       await api.sendTraining(id, `[${perspective}] ${text.trim()}`, messageId.current);
@@ -703,7 +716,59 @@ export function TrainingPage({ id }: { id: string }) {
       setBusy(false);
     }
   };
+  /** 一轮语音：上传录音 → 转写 → 客户回复（含 TTS）。失败保留录音，可单独重试识别。 */
+  const record = async (clip: VoiceClip) => {
+    if (offlineReason) throw new Error(offlineReason);
+    setVoiceBusy(true);
+    setVoiceError('');
+    try {
+      const result = await api.sendUtterance(id, {
+        blob: clip.blob,
+        mime: clip.mime,
+        durationMs: clip.durationMs,
+        clientMessageId: randomId(),
+      });
+      if (result.needsRetry || result.error) {
+        setRetryId(result.messageId);
+        setVoiceError(
+          result.error?.message || result.notice || '没能听清这段录音，可以重试识别或改用键盘输入。',
+        );
+        remote.setValue(await api.training(id));
+        return;
+      }
+      setRetryId('');
+      await api.requestReply(id, result.messageId).catch((e: Error) => {
+        // 回复失败不影响已保存的转写，提示后可以继续用文字练习。
+        notify(`语音已转写，但客户回复未生成：${e.message}`, true);
+      });
+      remote.setValue(await api.training(id));
+      await refresh().catch(() => undefined);
+    } finally {
+      setVoiceBusy(false);
+    }
+  };
+  const retry = async () => {
+    if (!retryId || offlineReason) return;
+    setVoiceBusy(true);
+    setVoiceError('');
+    try {
+      const value = await api.retryUtterance(id, retryId);
+      if (value.needsRetry || value.error) {
+        setVoiceError(value.error?.message || value.notice || '仍未识别到语音内容，请重录。');
+        return;
+      }
+      setRetryId('');
+      await api.requestReply(id, retryId).catch(() => undefined);
+      remote.setValue(await api.training(id));
+      await refresh().catch(() => undefined);
+    } catch (e) {
+      setVoiceError((e as Error).message);
+    } finally {
+      setVoiceBusy(false);
+    }
+  };
   const finish = async () => {
+    if (blocked) return;
     setBusy(true);
     try {
       await api.finishTraining(id,text.trim()?{id:messageId.current,text:`[${perspective}] ${text.trim()}`}:undefined);
@@ -719,7 +784,7 @@ export function TrainingPage({ id }: { id: string }) {
     course?.lessons[round]?.content || course?.objective || '请先了解客户的使用场景，再复述并确认需求。';
   const speak = () => {
     if (!('speechSynthesis' in window)) {
-      notify('当前浏览器不支持朗读，请阅读参考内容', true);
+      notify('当前设备无法朗读，请阅读参考内容', true);
       return;
     }
     if (speaking) {
@@ -732,7 +797,8 @@ export function TrainingPage({ id }: { id: string }) {
     utterance.onend = () => setSpeaking(false);
     utterance.onerror = () => {
       setSpeaking(false);
-      notify('朗读暂不可用，请阅读参考内容', true);
+      // 浏览器朗读只是降级路径：服务端语音不可用时提示阅读参考内容即可。
+      notify('当前设备无法朗读，请阅读参考内容', true);
     };
     setSpeaking(true);
     speechSynthesis.speak(utterance);
@@ -744,7 +810,7 @@ export function TrainingPage({ id }: { id: string }) {
         description={`${course?.trainingMode || '场景练习'} · 本次已练习 ${elapsed} 分钟`}
         back={() => go(returnDestination(location.hash,'/history'))}
       >
-        <button className="btn" disabled={busy} onClick={() => setConfirm(true)}>
+        <button className="btn" disabled={blocked} onClick={() => setConfirm(true)}>
           <Flag size={16} />
           结束训练
         </button>
@@ -763,7 +829,8 @@ export function TrainingPage({ id }: { id: string }) {
               <button
                 key={role}
                 className={perspective === role ? 'selected' : ''}
-                disabled={busy}
+                aria-pressed={perspective === role}
+                disabled={blocked}
                 onClick={() => {if(perspective!==role)messageId.current=randomId();setPerspective(role);}}
               >
                 {role}
@@ -775,8 +842,12 @@ export function TrainingPage({ id }: { id: string }) {
         <section className="training-conversation">
           <header>
             <span className="online-dot" />
-            <strong>文字练习</strong>
-            <span>点击保存表达 · 结束时一并保存当前输入</span>
+            <strong>{voiceEnabled && mode === 'voice' ? '语音练习' : '文字练习'}</strong>
+            <span>
+              {voiceEnabled && mode === 'voice'
+                ? '按住说话，松开后自动上传识别'
+                : '点击保存表达 · 结束时一并保存当前输入'}
+            </span>
           </header>
           <div className="training-scroll">
             {t.messages.length === 0 && <div className="training-start">
@@ -785,19 +856,21 @@ export function TrainingPage({ id }: { id: string }) {
               </span>
               <h3>准备好，开始练习吧</h3>
               <p>
-                阅读左侧训练目标，输入你的表达或跟读文本。
-                <br />
-                当前支持记录练习，自动客户对话和语音评分尚未开通。
+                {voiceEnabled
+                  ? '阅读左侧训练目标，按住按钮说出你的表达，客户会回应你。'
+                  : '阅读左侧训练目标，输入你的表达或跟读文本。'}
               </p>
             </div>}
             {t.messages.map((m) => (
-              <div className="training-message" key={m.id}>
-                <span className="mini-avatar">我</span>
+              <div className={`training-message ${m.speaker === 'ai' ? 'ai' : ''}`} key={m.id}>
+                <span className="mini-avatar">{m.speaker === 'ai' ? '客' : '我'}</span>
                 <div>
                   <span>
-                    我的练习 <time>{dateTime(m.created_at)}</time>
+                    {m.speaker === 'ai' ? '客户回复' : '我的练习'} <time>{dateTime(m.created_at)}</time>
                   </span>
                   <p>{m.text}</p>
+                  {m.audioUrl && <AudioClip src={m.audioUrl} label={m.speaker === 'ai' ? '播放客户语音' : '播放我的录音'} />}
+                  <VoiceMetricsLine metrics={m.metrics} />
                   <small>
                     <Check size={12} />
                     已保存
@@ -807,35 +880,96 @@ export function TrainingPage({ id }: { id: string }) {
             ))}
             <div ref={end} />
           </div>
-          <form className="chat-composer" onSubmit={send}>
-            <textarea
-              aria-label="训练内容"
-              disabled={busy}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                messageId.current = randomId();
-              }}
-              maxLength={9900}
-              rows={3}
-              placeholder={
-                course?.trainingMode === '跟读训练'
-                  ? '阅读或朗读参考话术后，在此记录你的表达…'
-                  : course?.trainingMode === '演讲训练'
-                    ? '在此记录你的演讲稿或复述内容…'
-                    : '试着用自然的语气回应客户，在此输入你的表达…'
-              }
-            />
-            <div>
-              <button className="text-btn" type="button" onClick={() => setHints((v) => !v)}>
-                <Lightbulb size={16} />
-                {hints ? '收起提示' : '查看话术提示'}
-              </button>
-              <button className="btn primary" disabled={busy || !text.trim()}>
-                {busy ? <Loader2 className="spin" size={16} /> : <Send size={16} />}保存表达
-              </button>
+          {(offlineReason || voiceError) && (
+            <div className="error-note" role="alert">
+              <span>{offlineReason || voiceError}</span>
+              {retryId && !offlineReason && (
+                <button className="text-btn" disabled={voiceBusy} onClick={() => void retry()}>
+                  重试识别
+                </button>
+              )}
             </div>
-          </form>
+          )}
+          {voiceEnabled ? (
+            <div className="chat-composer training-composer">
+              <div className="training-mode-switch">
+                {(['voice', 'text'] as const).map((value) => (
+                  <button
+                    key={value}
+                    className={mode === value ? 'selected' : ''}
+                    aria-pressed={mode === value}
+                    disabled={working}
+                    onClick={() => setMode(value)}
+                  >
+                    {value === 'voice' ? '按住说话' : '键盘输入'}
+                  </button>
+                ))}
+              </div>
+              {mode === 'voice' ? (
+                <VoiceRecorder
+                  busy={working}
+                  disabled={Boolean(offlineReason)}
+                  retentionDays={t.voice?.retentionDays ?? 90}
+                  noticeId={`training:${id}`}
+                  onRecorded={record}
+                />
+              ) : (
+                <form onSubmit={send}>
+                  <textarea
+                    aria-label="训练内容"
+                    disabled={busy}
+                    value={text}
+                    onChange={(e) => {
+                      setText(e.target.value);
+                      messageId.current = randomId();
+                    }}
+                    maxLength={9900}
+                    rows={3}
+                    placeholder="在此输入你的表达…"
+                  />
+                  <div>
+                    <button className="text-btn" type="button" onClick={() => setHints((v) => !v)}>
+                      <Lightbulb size={16} />
+                      {hints ? '收起提示' : '查看话术提示'}
+                    </button>
+                    <button className="btn primary" disabled={blocked || !text.trim()}>
+                      {busy ? <Loader2 className="spin" size={16} /> : <Send size={16} />}保存表达
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          ) : (
+            <form className="chat-composer" onSubmit={send}>
+              <textarea
+                aria-label="训练内容"
+                disabled={busy}
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  messageId.current = randomId();
+                }}
+                maxLength={9900}
+                rows={3}
+                placeholder={
+                  course?.trainingMode === '跟读训练'
+                    ? '阅读或朗读参考话术后，在此记录你的表达…'
+                    : course?.trainingMode === '演讲训练'
+                      ? '在此记录你的演讲稿或复述内容…'
+                      : '试着用自然的语气回应客户，在此输入你的表达…'
+                }
+              />
+              <div>
+                <button className="text-btn" type="button" onClick={() => setHints((v) => !v)}>
+                  <Lightbulb size={16} />
+                  {hints ? '收起提示' : '查看话术提示'}
+                </button>
+                <button className="btn primary" disabled={blocked || !text.trim()}>
+                  {busy ? <Loader2 className="spin" size={16} /> : <Send size={16} />}保存表达
+                </button>
+              </div>
+            </form>
+          )}
         </section>
         <aside className="training-guide">
           <h3>评价维度</h3>
@@ -878,7 +1012,7 @@ export function TrainingPage({ id }: { id: string }) {
             结束后会生成练习记录，评价由企业管理员完成。
           </div>
           <div className="training-count">
-            <strong>{t.messages.length}</strong>
+            <strong>{t.messages.filter((m) => m.speaker !== 'ai').length}</strong>
             <span>条已保存表达</span>
           </div>
         </aside>
@@ -892,18 +1026,19 @@ export function TrainingPage({ id }: { id: string }) {
               <button className="btn" disabled={busy} onClick={() => setConfirm(false)}>
                 继续训练
               </button>
-              <button className="btn primary" disabled={busy} onClick={() => void finish()}>
+              <button className="btn primary" disabled={blocked} onClick={() => void finish()}>
                 {busy ? '正在提交' : '结束并查看复盘'}
               </button>
             </>
           }
         >
-          <p>本次已保存 {t.messages.length} 条表达，结束后进入待评价状态。</p>
+          <p>本次已保存 {t.messages.filter((m) => m.speaker !== 'ai').length} 条表达，结束后进入待评价状态。</p>
           {text.trim() && (
             <div className="error-note">
               输入框中的表达会随结束操作一起保存，保存成功后进入待评价状态。
             </div>
           )}
+          {offlineReason && <div className="error-note">{offlineReason}，请恢复连接后再结束训练。</div>}
         </Modal>
       )}
     </>
@@ -914,13 +1049,45 @@ export function RecapPage({ id }: { id: string }) {
   const summary=data.training.find(t=>t.id===id);
   const remote = useRemote(() => api.training(id), [id,summary?.status,summary?.score]);
   const [tab, setTab] = useState('report'),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [scoring, setScoring] = useState(false),
+    [purging, setPurging] = useState(false);
+  const offlineReason = useOfflineGuard()();
   if (remote.error) return <ErrorState message={remote.error} retry={remote.retry} />;
   if (!remote.value) return <Loading />;
   const t = remote.value,
     s = t.session,
     title = t.course?.title || data.training.find((t) => t.id === id)?.title || '训练复盘';
   const pending = s.status === 'pending_review' || s.status === 'active';
+  const auto = s.auto_score;
+  const spoken = t.messages.filter((m) => m.speaker !== 'ai');
+  const score = async () => {
+    if (scoring || offlineReason) return;
+    setScoring(true);
+    try {
+      await api.scoreTraining(id);
+      remote.retry();
+      notify('已生成 AI 初评，等待管理员确认');
+    } catch (e) {
+      notify((e as Error).message, true);
+    } finally {
+      setScoring(false);
+    }
+  };
+  const purge = async () => {
+    if (purging || offlineReason) return;
+    if (!window.confirm('删除本次训练的全部录音？转写文字与指标会保留。')) return;
+    setPurging(true);
+    try {
+      const result = await api.purgeRecordings(id);
+      remote.retry();
+      notify(result.deleted ? `已删除 ${result.deleted} 段录音` : '没有可删除的录音');
+    } catch (e) {
+      notify((e as Error).message, true);
+    } finally {
+      setPurging(false);
+    }
+  };
   return (
     <>
       <PageTitle title="训练复盘" description={`${title} · v${s.course_version}`} back={() => go(returnDestination(location.hash,'/history'))}>
@@ -929,7 +1096,7 @@ export function RecapPage({ id }: { id: string }) {
         </button>
         <button
           className="btn primary"
-          disabled={busy}
+          disabled={busy || Boolean(offlineReason)}
           onClick={async () => {
             setBusy(true);
             try {
@@ -956,7 +1123,7 @@ export function RecapPage({ id }: { id: string }) {
           <span className="eyebrow">本次训练记录</span>
           <h1>{title}</h1>
           <p>
-            {dateTime(s.created_at)} · {t.messages.length} 条练习表达
+            {dateTime(s.created_at)} · {spoken.length} 条练习表达
           </p>
         </div>
         <div className="recap-score">
@@ -970,39 +1137,76 @@ export function RecapPage({ id }: { id: string }) {
           ['dialogue', '话术复盘'],
           ['tips', '训练建议'],
         ].map(([id, label]) => (
-          <button key={id} className={tab === id ? 'selected' : ''} onClick={() => setTab(id)}>
+          <button key={id} className={tab === id ? 'selected' : ''} aria-pressed={tab === id} onClick={() => setTab(id)}>
             {label}
           </button>
         ))}
       </div>
       <div className="recap-body">
         {tab === 'report' ? (
-          pending ? (
-            <Empty
-              title={s.status === 'active' ? '训练还在进行中' : '练习已提交，等待评价'}
-              hint="管理员评价后，分数与反馈会同步到这里。可先回顾本次表达。"
-              action="查看话术复盘"
-              onAction={() => setTab('dialogue')}
-            />
-          ) : (
-            <>
-              <h2>训练反馈</h2>
-              <p className="feedback-body">{s.evaluation?.feedback || '暂无文字反馈'}</p>
-              <div className="notice">本次结果来自企业评价，已保存到个人学习记录。</div>
-            </>
-          )
+          <>
+            {auto && (
+              <div className="recap-auto">
+                <strong>AI 初评 {auto.total} 分</strong>
+                <p>
+                  内容 {auto.content.score} · 发音{' '}
+                  {auto.pronunciation === null ? '未评测' : auto.pronunciation} · 流利度 {auto.fluency}
+                  {auto.skippedMessages > 0 ? ` · ${auto.skippedMessages} 条未识别未计入` : ''}
+                </p>
+                {auto.summary && <p>{auto.summary}</p>}
+                <small>
+                  {auto.autoPass === true
+                    ? '已达自动通过线，等待管理员确认。'
+                    : auto.autoPass === false
+                      ? '未达自动通过线，可再练一次。'
+                      : '初评仅供参考，最终结果由管理员确认。'}
+                </small>
+              </div>
+            )}
+            {pending ? (
+              <>
+                {!auto && s.status === 'pending_review' && (
+                  <button className="btn" disabled={scoring || Boolean(offlineReason)} onClick={() => void score()}>
+                    {scoring ? '正在生成…' : '生成 AI 初评'}
+                  </button>
+                )}
+                <Empty
+                  title={s.status === 'active' ? '训练还在进行中' : '练习已提交，等待评价'}
+                  hint="管理员评价后，分数与反馈会同步到这里。可先回顾本次表达。"
+                  action="查看话术复盘"
+                  onAction={() => setTab('dialogue')}
+                />
+              </>
+            ) : (
+              <>
+                <h2>训练反馈</h2>
+                <p className="feedback-body">{s.evaluation?.feedback || '暂无文字反馈'}</p>
+                <div className="notice">本次结果来自企业评价，已保存到个人学习记录。</div>
+              </>
+            )}
+          </>
         ) : tab === 'dialogue' ? (
-          t.messages.length ? (
-            <div className="recap-messages">
-              {t.messages.map((m, i) => (
-                <article key={m.id}>
-                  <span>
-                    表达 {String(i + 1).padStart(2, '0')} · {dateTime(m.created_at)}
-                  </span>
-                  <p>{m.text}</p>
-                </article>
-              ))}
-            </div>
+          spoken.length ? (
+            <>
+              <div className="recap-messages">
+                {spoken.map((m, i) => (
+                  <article key={m.id}>
+                    <span>
+                      表达 {String(i + 1).padStart(2, '0')} · {dateTime(m.created_at)}
+                    </span>
+                    <p>{m.text}</p>
+                    {m.audioUrl && <AudioClip src={m.audioUrl} label={`播放第 ${i + 1} 次表达录音`} />}
+                    <VoiceMetricsLine metrics={m.metrics} />
+                  </article>
+                ))}
+              </div>
+              {spoken.some((m) => m.audioUrl) && (
+                <button className="text-btn" disabled={purging || Boolean(offlineReason)} onClick={() => void purge()}>
+                  <Trash2 size={14} />
+                  {purging ? '正在删除…' : '删除我的录音（保留转写）'}
+                </button>
+              )}
+            </>
           ) : (
             <Empty title="本次没有保存的表达" hint="下次练习时，记得保存你的表达内容" />
           )
@@ -1027,7 +1231,7 @@ export function RecapPage({ id }: { id: string }) {
               <span>03</span>
               <div>
                 <h3>参考具体评价</h3>
-                <p>{s.evaluation?.feedback || '等待管理员反馈后，再有针对性地完成下一次练习。'}</p>
+                <p>{s.evaluation?.feedback || auto?.summary || '等待管理员反馈后，再有针对性地完成下一次练习。'}</p>
               </div>
             </div>
           </>

@@ -1,5 +1,5 @@
-import {allowLeaving,navigateHash,watchHashRoute} from '../../shared/navigation-guard';
-import {watchLearningRefresh} from '../../shared/learner-refresh';
+import { allowLeaving, navigateHash, watchHashRoute } from '../../shared/navigation-guard';
+import { watchLearningRefresh } from '../../shared/learner-refresh';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
@@ -40,6 +40,15 @@ import {
   AssistantPage,
 } from './pages';
 import { StudyPage, ExamPage, TrainingPage, RecapPage } from './workflows';
+import { OfflineBanner } from '@ola/classroom-ui/app-boundary';
+import {
+  ChangePassword,
+  ForgotPassword,
+  InvitePage,
+  MfaBind,
+  ResetPassword,
+  parseAuthLink,
+} from './auth-gates';
 const nav = [
   { id: 'home', label: '首页', Icon: Box },
   { id: 'courses', label: '课程中心', Icon: NotebookText },
@@ -52,9 +61,16 @@ function readRoute() {
 }
 export default function App() {
   const sessionChanging = useRef(false);
-  const [session, setSession] = useState<{ user: User; tenants: Tenant[] } | null>(null),
+  const [session, setSession] = useState<{
+      user: User;
+      tenants: Tenant[];
+      mustChangePassword?: boolean;
+      mfaRequired?: boolean;
+    } | null>(null),
     [loading, setLoading] = useState(true),
-    [error, setError] = useState('');
+    [error, setError] = useState(''),
+    [link, setLink] = useState(() => parseAuthLink(location.hash)),
+    [mode, setMode] = useState<'login' | 'forgot'>('login');
   const load = async () => {
     sessionChanging.current = true;
     setLoading(true);
@@ -81,9 +97,15 @@ export default function App() {
       setSession(await api.me());
       location.hash = '/home';
     } catch (e) {
-      const tenantName = session.tenants.find(t=>t.id===(switched?tenantId:session.user.tenantId))?.shortName || '当前企业';
+      const tenantName =
+        session.tenants.find((t) => t.id === (switched ? tenantId : session.user.tenantId))?.shortName ||
+        '当前企业';
       const message = e instanceof Error ? e.message : '服务暂时不可用，请重试。';
-      setError(switched ? `已切换到${tenantName}，但连接失败，请重试。${message}` : `未能确认企业切换结果，上次确认的企业为${tenantName}。请重试连接。${message}`);
+      setError(
+        switched
+          ? `已切换到${tenantName}，但连接失败，请重试。${message}`
+          : `未能确认企业切换结果，上次确认的企业为${tenantName}。请重试连接。${message}`,
+      );
     } finally {
       sessionChanging.current = false;
       setLoading(false);
@@ -107,7 +129,44 @@ export default function App() {
         <ErrorState message={error} retry={() => void load()} />
       </div>
     );
-  if (!session) return <Login onLogin={load} />;
+  const finishLink = () => {
+    history.replaceState(history.state, '', '#/home');
+    setLink(null);
+    void load();
+  };
+  if (link)
+    return link.kind === 'reset' ? (
+      <ResetPassword token={link.token} onDone={finishLink} />
+    ) : (
+      <InvitePage token={link.token} onDone={finishLink} />
+    );
+  if (session?.mustChangePassword)
+    return (
+      <ChangePassword
+        forced
+        onDone={() => void load()}
+        onSignOut={async () => {
+          await api.logout().catch(() => undefined);
+          setSession(null);
+        }}
+      />
+    );
+  if (session?.mfaRequired)
+    return (
+      <MfaBind
+        onDone={() => void load()}
+        onSignOut={async () => {
+          await api.logout().catch(() => undefined);
+          setSession(null);
+        }}
+      />
+    );
+  if (!session)
+    return mode === 'forgot' ? (
+      <ForgotPassword onDone={() => setMode('login')} />
+    ) : (
+      <Login onLogin={load} onForgot={() => setMode('forgot')} />
+    );
   return (
     <Workspace
       key={session.user.tenantId + session.user.id}
@@ -117,9 +176,11 @@ export default function App() {
     />
   );
 }
-function Login({ onLogin }: { onLogin: () => Promise<void> }) {
+function Login({ onLogin, onForgot }: { onLogin: () => Promise<void>; onForgot: () => void }) {
   const [email, setEmail] = useState(''),
     [password, setPassword] = useState(''),
+    [challenge, setChallenge] = useState(''),
+    [code, setCode] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const submit = async (e: FormEvent) => {
@@ -127,7 +188,15 @@ function Login({ onLogin }: { onLogin: () => Promise<void> }) {
     setBusy(true);
     setError('');
     try {
-      await api.login(email, password);
+      if (challenge) await api.loginTotp(challenge, code.trim());
+      else {
+        const result = await api.login(email, password);
+        if (result.mfaRequired && result.challenge) {
+          setChallenge(result.challenge);
+          setBusy(false);
+          return;
+        }
+      }
       await onLogin();
     } catch (e) {
       setError((e as Error).message);
@@ -179,17 +248,32 @@ function Login({ onLogin }: { onLogin: () => Promise<void> }) {
                 placeholder="请输入登录邮箱"
               />
             </label>
-            <label>
-              密码
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="请输入密码"
-              />
-            </label>
+            {challenge ? (
+              <label>
+                验证码
+                <input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  maxLength={20}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="验证器 6 位验证码或恢复码"
+                />
+              </label>
+            ) : (
+              <label>
+                密码
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="请输入密码"
+                />
+              </label>
+            )}
             {error && (
               <div role="alert" className="error-note">
                 {error}
@@ -197,10 +281,26 @@ function Login({ onLogin }: { onLogin: () => Promise<void> }) {
             )}
             <button className="btn primary full" disabled={busy}>
               {busy ? <Loader2 className="spin" size={18} /> : null}
-              {busy ? '正在登录' : '登录'}
+              {busy ? '正在登录' : challenge ? '验证并登录' : '登录'}
               <ArrowRight size={18} />
             </button>
+            {challenge && (
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => {
+                  setChallenge('');
+                  setCode('');
+                  setError('');
+                }}
+              >
+                返回重新输入密码
+              </button>
+            )}
           </form>
+          <button type="button" className="text-btn" onClick={onForgot}>
+            忘记密码
+          </button>
           <div className="login-help">
             <ShieldCheck size={16} />
             账号由企业管理员开通，无法登录请联系管理员。
@@ -228,17 +328,18 @@ function Workspace({
     [help, setHelp] = useState(false),
     [confirmLogout, setConfirmLogout] = useState(false);
   const alive = useRef(true);
-  const mainRef = useRef<HTMLElement>(null), focusedRoute = useRef(route);
+  const mainRef = useRef<HTMLElement>(null),
+    focusedRoute = useRef(route);
   useEffect(() => {
     if (focusedRoute.current === route) return;
     focusedRoute.current = route;
     const frame = requestAnimationFrame(() => {
       if (!document.querySelector('[aria-modal="true"],dialog[open]'))
-        mainRef.current?.focus({preventScroll:true});
+        mainRef.current?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [route]);
-  const overviewRequest=useRef(0);
+  const overviewRequest = useRef(0);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -246,18 +347,24 @@ function Workspace({
     };
   }, []);
   const refresh = async () => {
-    const request=++overviewRequest.current;
+    const request = ++overviewRequest.current;
     const next = await api.overview();
-    if (alive.current&&request===overviewRequest.current) {
+    if (alive.current && request === overviewRequest.current) {
       setData(next);
       setError('');
     }
     return next;
   };
-  useEffect(()=>watchLearningRefresh(refresh,e=>setToast({message:'学习数据同步失败，请重试刷新',error:true})),[]);
+  useEffect(
+    () =>
+      watchLearningRefresh(refresh, (e) =>
+        setToast({ message: '学习数据同步失败，请重试刷新', error: true }),
+      ),
+    [],
+  );
   useEffect(() => {
     void refresh().catch((e) => setError(e.message));
-    const handler = (next:string) => {
+    const handler = (next: string) => {
       setRoute(next);
       window.scrollTo({ top: 0, behavior: 'instant' });
     };
@@ -313,7 +420,7 @@ function Workspace({
     if (path === '/courses' || path === '/search' || path === '/favorites')
       return (
         <CourseCenter
-          key={`${path}:${params.get('q')||''}`}
+          key={`${path}:${params.get('q') || ''}`}
           searchAll={path === '/search'}
           favoritesOnly={path === '/favorites'}
           initialSearch={params.get('q') || ''}
@@ -361,7 +468,11 @@ function Workspace({
                 className={active === id ? 'active' : ''}
                 aria-current={active === id ? 'page' : undefined}
               >
-                {id === 'whale' ? <img className="ola-nav-icon" src="/assets/ola-app-icon.png" alt="" /> : <Icon size={20} />}
+                {id === 'whale' ? (
+                  <img className="ola-nav-icon" src="/assets/ola-app-icon.png" alt="" />
+                ) : (
+                  <Icon size={20} />
+                )}
                 <span>{label}</span>
                 {id === 'tasks' && data && (
                   <small>{data.tasks.filter((t) => !t.completedMemberIds.length).length}</small>
@@ -413,7 +524,7 @@ function Workspace({
               <select
                 aria-label="切换企业"
                 value={session.user.tenantId}
-                onChange={e => void switchTenant(e.target.value)}
+                onChange={(e) => void switchTenant(e.target.value)}
               >
                 {session.tenants.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -447,7 +558,14 @@ function Workspace({
               </button>
             </div>
           </header>
-          <main ref={mainRef} tabIndex={-1} aria-label="学习内容" className={'main-content ' + (detail ? 'detail-content' : '')} key={route}>
+          <OfflineBanner onRestore={() => void refresh().catch(() => undefined)} />
+          <main
+            ref={mainRef}
+            tabIndex={-1}
+            aria-label="学习内容"
+            className={'main-content ' + (detail ? 'detail-content' : '')}
+            key={route}
+          >
             {content()}
           </main>
           <footer className="app-footer">
@@ -480,7 +598,7 @@ function Workspace({
               考试开始后按服务端时间计时，答案自动保存；到时提交。可在个人中心查看成绩、训练复盘和成长记录。
             </p>
             <h3>ola</h3>
-            <p>检索企业课程和知识原文，并按会话保存查询记录。当前智能生成及语音评分服务尚未开通。</p>
+            <p>检索企业课程和知识原文，并按会话保存查询记录。训练页支持按住说话录音，识别结果与评分以企业实际开通的能力为准。</p>
           </div>
         </Modal>
       )}
@@ -497,7 +615,7 @@ function Workspace({
                 className="btn primary"
                 onClick={() =>
                   void run(async () => {
-                    if(!allowLeaving())return;
+                    if (!allowLeaving()) return;
                     await api.logout();
                     onLogout();
                   })

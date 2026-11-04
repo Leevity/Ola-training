@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { percent, taskPercent, taskStatus, secondsLeft, safeVideo, nextLearningCourse, learningSummary, firstIncompleteLesson, phaseActivity, examEntry, taskActivityHint, courseEntry } from '../src/domain.ts';
+import { percent, taskPercent, taskStatus, secondsLeft, safeVideo, nextLearningCourse, learningSummary, firstIncompleteLesson, phaseActivity, examEntry, taskActivityHint, courseEntry } from '../../shared/learner-domain.ts';
 const course = { id: 'c1', version: 2, kind: 'learn', lessons: [{ id: 'one' }, { id: 'two' }] };
 test('助手与首页续学直接进入固定版本课堂，训练考试保留规则与评价入口',()=>{
  const state={completed:[],progress:[{courseId:'c1',version:2,lessonId:'one'}],training:[],attempts:[]};

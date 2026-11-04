@@ -259,6 +259,7 @@ img {
 .app-shell {
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 .sidebar {
   width: 214px;
@@ -1991,6 +1992,7 @@ img {
   min-width: 0;
   min-height: 650px;
   height: calc(100vh - 240px);
+  height: calc(100dvh - 240px);
 }
 .training-conversation > header {
   display: flex;
@@ -2355,6 +2357,17 @@ img {
 .history-list {
   margin-top: 24px;
 }
+.history-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 22px 0;
+}
+.history-more p {
+  font-size: 12px;
+  color: var(--light);
+}
 .growth-summary {
   background: white;
   border: 1px solid var(--line);
@@ -2607,6 +2620,7 @@ img {
   grid-template-columns: 220px minmax(0, 1fr);
   gap: 24px;
   height: calc(100vh - 245px);
+  height: calc(100dvh - 245px);
   min-height: 570px;
 }
 .chat-history {
@@ -2837,6 +2851,7 @@ img {
 }
 .boot {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2964,6 +2979,7 @@ img {
   display: grid;
   grid-template-columns: 1.05fr 1fr;
   min-height: 100vh;
+  min-height: 100dvh;
   background: white;
 }
 .login-story {
@@ -4346,7 +4362,6 @@ img {
 .classroom-document>.notice {margin:0;padding:12px 18px}
 .classroom-document .maic-player {padding:0 18px 18px}
 
-.download-resource{min-width:0}.download-resource button{font:inherit;cursor:pointer}.download-resource button:disabled{cursor:wait;opacity:.65}.download-error{color:var(--danger);font-size:13px;line-height:1.6;overflow-wrap:anywhere;margin:8px 0}.download-resource .resource-link{border:0;background:transparent;text-align:left}
 
 /* Keep common learning information readable at desktop widths. */
 .page-title p,.today,.resume-copy>p,.resume-progress,.resume-foot,.section-head p,.section-head>span,.todo-row small,.today-summary,.today-panel .state-panel p,.learning-strip span,.course-card-body>p,.course-meta {font-size:13px}
@@ -4371,4 +4386,74 @@ img {
  .study-directory>p {margin-top:3px;margin-bottom:10px}
 }
 
-.source-card>.download-resource{display:block}.download-resource .download-error{color:var(--danger);display:block;margin:8px 0}
+/* Voice mode: customer bubbles, input switch and AI recap score. */
+.training-message.ai p {
+  background: #f1f4f8;
+  border-radius: 9px 0 9px 9px;
+}
+.training-message .voice-audio-wrap {
+  display: flex;
+  margin-top: 8px;
+}
+.training-mode-switch {
+  display: flex;
+  gap: 6px;
+  padding: 10px 18px 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.training-mode-switch button {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.training-mode-switch button.selected {
+  border-color: #a8c8ff;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.training-conversation > .chat-composer {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.training-conversation .voice-record-button {
+  width: 100%;
+  min-width: 0;
+}
+.recap-auto {
+  margin: 10px 0 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.recap-auto strong {
+  font-size: 14px;
+}
+.recap-auto p {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.recap-auto small {
+  display: block;
+  margin-top: 8px;
+  color: var(--faint);
+  font-size: 11px;
+}
+.recap-messages .voice-audio-wrap {
+  display: flex;
+  margin-top: 8px;
+}
+.recap-messages > button {
+  margin-top: 12px;
+}
