@@ -252,4 +252,4 @@ PC从课程中心启动该试卷，答卷bf0e2a76-5c6a-4389-ab3c-b5cc4241ae01，
 
 
 ### 最终复查
-最终根pnpm build退出0。PC重新加载ola-cross-device-ui-demo显示v1、100%；H5任务列表ola-cross-device-ui-task已完成100%；管理端同一成员v1、3/3已完成。截图learner/evidence/final-course-progress.jpg、frontend/evidence/final-task-progress.jpg、admin/evidence/final-cross-device-report.jpg。当前范围按用户决定不含真实模型与App验收；完整本轮结论见IMPLEMENTATION_STATUS.md首节。
+最终根pnpm build退出0。PC重新加载ola-cross-device-ui-demo显示v1、100%；H5任务列表ola-cross-device-ui-task已完成100%；管理端同一成员v1、3/3已完成。截图learner/evidence/final-course-progress.jpg、frontend/evidence/final-task-progress.jpg、admin/evidence/final-cross-device-report.jpg。当前范围按用户决定不含真实模型与App验收；当前状态见 IMPLEMENTATION_STATUS.md。

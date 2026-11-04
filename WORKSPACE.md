@@ -19,6 +19,18 @@ Dockerfile 已改用根工作区依赖和 pnpm；后端使用 deploy 打包本�
 
 OpenMAIC 基线见 `shared/openmaic-baseline.json`。本轮本地适配没有改写生成器或 DSL 逻辑。renderer 构建脚本依据锁定 KaTeX 版本重新生成了 `src/snapshot/katex-fonts-embed.ts`；这是生成产物差异。原有头像、脚本和桥接修改保留。
 
+## 上游本地补丁清单
+
+`OpenMAIC/` 是上游源码快照，下列文件与上游不同，升级时必须逐条核对（源码内以 `[OLA PATCH]` 注释标记）：
+
+| 文件 | 补丁 | 原因 |
+| --- | --- | --- |
+| `packages/@openmaic/renderer/src/elements/code/BaseCodeElement.tsx` | `import('shiki')` 改为 `shiki/core` + 17 个显式 `shiki/langs/*.mjs`；oniguruma wasm 引擎改为 `createJavaScriptRegexEngine({forgiving:true})` | 全量 bundle 让 250+ 语言各成一个懒加载 chunk（约 9 MB）再加 608 KB wasm，培训场景只需这 17 种 |
+| `packages/@openmaic/renderer/src/context.tsx`、`SlideCanvas.tsx`、`SlideElement.tsx`、`elements/audio/BaseAudioElement.tsx` | 新增可选 `renderAudio`，沿 SlideCanvas 到 SlideElement 到 BaseAudioElement 传递 | 宿主需要中文音频控件、播放许可与网络失败反馈 |
+| `packages/@openmaic/renderer/src/snapshot/katex-fonts-embed.ts` | 按锁定 KaTeX 版本重新生成 | 构建产物差异，不是手写逻辑 |
+
+shiki 补丁的等价性已核对：17 种语法在 JS 正则引擎与 wasm 引擎下输出 HTML 逐字节一致，`forgiving:false` 下全部可加载；构建后 renderer 在 jsdom 中实测 python、javascript、sql 高亮正常。
+
 
 ## 上游媒体扩展与升级检查
 

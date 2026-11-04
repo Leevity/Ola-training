@@ -1,0 +1,106 @@
+# ola-training 项目分析（2026-11-04 实测版）
+
+分析方式：除阅读仓库文档外，本文的测试数、文件规模、重复代码与缺陷结论来自本机实际执行（`pnpm test`、各 workspace 测试、`pnpm lint`、`pnpm build`、`node scripts/check-format.mjs`、`git ls-files`、SQL 夹具启动后端）。文中「已完成」指代码存在且经上述实测，不等于对真实云模型、真实 App 宿主或生产环境的验收签字。
+
+## 1. 交付形态
+
+仓库是一个 pnpm workspace 单仓多端产品，不是纯后端库：
+
+```text
+ola-training/
+├─ admin/                  PC 企业管理端（4180）
+├─ learner/                PC 学员端（4181）
+├─ frontend/               移动 H5 / PWA / App WebView（4173）
+├─ backend/                Fastify 业务 API、认证、迁移（4190）
+├─ shared/                 跨端领域类型、设计令牌与安全契约
+├─ packages/
+│  ├─ classroom-ui/        AI 课堂编辑器与播放器共享 UI
+│  └─ learner-client/      学员端共享请求/业务客户端
+├─ OpenMAIC/               内置的 AI 课件引擎（第三方快照，占仓库绝大多数文件）
+├─ e2e/                    Playwright 端到端场景
+├─ scripts/                格式化门禁、集成与负载脚本
+├─ docs/                   商业化计划、部署与验收文档
+├─ .github/workflows/      CI 验证流水线（verify.yml）
+└─ compose.yaml            PostgreSQL + 后端 + 三端 + 可选 MinIO 编排
+```
+
+版本控制现状需要单独说明：`git ls-files` 共 3862 个受控文件，其中 3586 个（约 93%）位于 `OpenMAIC/`。该目录是整体拷入的上游快照（`.git` 约 111MB，快照约 298MB），仅 3 处 `[OLA PATCH]` 标记，实际被 5 个 package 消费。这使 diff、克隆与 CI 缓存成本主要由一个外部项目决定。
+
+## 2. 功能目录
+
+### 管理端（`admin/`）
+
+工作台摘要与待办；学/训/考课程草稿、编辑、预览、发布为冻结版本、归档与恢复；题库编辑与发布校验；组合课程任务按成员或部门分配、日期与顺序设置、发布快照、复制与归档；知识文件上传、正文解析、分类、可见范围与归档；企业/部门/成员管理、账号开通、角色与状态、企业切换、邀请与入组审批；数据报告、审计、CSV 导出、平台控制台、会话与安全配置；企业模型与语音供应商配置校验、AI 制课大纲审阅与任务控制、课堂内容编辑。
+
+### PC 学员端（`learner/`）
+
+首页、课程中心、全局搜索、我的任务与顺序解锁；学习目录、文档/视频/AI 课堂、课时进度、收藏与评价；训练对话/跟读/表达与复盘，配置语音供应商后可走录音→识别→客户回复→合成链路；考试答题、自动保存、服务端计时与评分、成绩与打印（主观题由管理员阅卷）；成长记录、企业/部门排行、站内通知、账户与企业切换；ola 助手在授权范围内检索课程与知识原文并保存会话。
+
+### 移动 H5 / PWA（`frontend/`）
+
+学员核心流程的移动适配（任务、课程、学习、训练、考试、进度、消息、助手）；PWA 外壳与离线提示，API 不纳入离线缓存、离线时禁用写入；App WebView bridge v1 协议已实现，真实宿主登录/返回/下载/断网恢复未联调。
+
+### 业务后端（`backend/`）
+
+15 个迁移、53 张表；`pg`（设置 `DATABASE_URL`）与磁盘 PGlite 双数据层；`store.ts` 的 `mutate()` 在同一事务内做乐观版本校验与审计写入；`paged()` 统一 limit/offset 且上限 500。认证链路是单一全局 `preHandler`（会话 → 上下文一致性 → CSRF → 改密/MFA 闸门）加逐路由内联守卫（`requireStaff`/`requireContent`/`requireAdmin`/`requireTenant`/`requireOrg`）。对外 HTTP 收敛在 `outbound.ts`（DNS 固定、生产要求公网 IP、仅 POST、响应尺寸上限），AI 与语音均走该入口；`integration.ts` 的 OpenMAIC 桥是刻意例外（`redirect: 'error'`、20s 超时、10MB 上限）。限流为全局 600/分钟加逐路由更严限制（注册 5/小时、组织搜索 30/分钟、客户端错误上报 10/分钟）。知识文件单文件 10MB，TXT/Markdown/PDF 文本层/DOCX/PPTX 可解析，扫描件 OCR 与向量检索未接入。
+
+### OpenMAIC 与共享包
+
+`OpenMAIC/` 提供本地 AI 课件 DSL、生成、渲染、编辑能力；宿主端集成编辑器、课堂播放器、发布快照及课堂运行记录。`packages/classroom-ui/` 统一课堂 UI，`packages/learner-client/` 复用学员 API 客户端；`shared/` 放置跨端领域类型与设计令牌。
+
+## 3. 实测基线
+
+| 范围                                                   | 结果                                                  |
+| ------------------------------------------------------ | ----------------------------------------------------- |
+| `backend` node:test                                    | 104 通过 / 0 失败                                     |
+| `admin` 19、`learner` 11、`frontend` 36                | 共 66 通过                                            |
+| `packages/classroom-ui` 25、admin-ui 25、learner-ui 22 | 共 72 通过（jsdom + React.act）                       |
+| 全部单元/集成测试                                      | 242 通过 / 0 失败                                     |
+| `pnpm lint`                                            | 无告警                                                |
+| `pnpm build`（含后端 `tsc --noEmit`）                  | 退出码 0                                              |
+| `pnpm test:e2e`                                        | 本轮未运行（会写入本机 `backend/data`，且需三端常驻） |
+
+## 4. 核心业务流程
+
+平台或企业管理员建组织与成员并开通账号 → 内容管理员上传知识或创建学/训/考课程并发布为冻结版本 → 管理员以课程版本与目标成员为基础创建并发布任务，顺序任务按阶段解锁 → 学员在 PC 或 H5 完成学习、训练、考试，进度与答案由服务端保存 → 管理员查看报告与审计、导出明细、对训练与主观题做人工复核。
+
+组织语义存在两条并行轨道：新的 `/api/orgs/:orgId`（注册→申请入组→审批→邀请→一账号多组织）与历史 `/api/tenants/:tenantId`。`default` 租户是会话停车位（`PARKING_TENANT_ID`），个人账号可登录但不能被搜索或申请加入。学员端与 H5 仍按租户语义取内容，管理端已走组织语义，这是尚未收口的产品口径差异。
+
+## 5. 本轮修好的问题
+
+- 首启组织链路缺失。迁移 013 的组织回填在新管理员播种之前执行，实测全新数据库会得到 `tenants=[default]` 而 `organizations=[]`、`org_members=[]`，导致 `/api/orgs/:orgId` 一律 404。`backend/src/bootstrap.ts` 新增幂等 `syncOrganizations()`，在搜索索引准备后与首启播种事务末尾各调用一次；组织编码沿用 013 的 md5 派生，不占用 OLA- 序号。
+- 限流键与认证口径不一致。`backend/src/limit-key.ts` 原先把 `||` 和无括号三元表达式混写，实际取值可能与 `authenticate()` 选中的 Cookie 不同。现在两端共用 `auth/sessions.ts` 的 `sessionTokenCandidate()` / `isSessionToken()`。
+- 组织参数缺失时静默降级。`requireTenant()` 在路由未绑定 `:tenantId` 时原先不校验范围，现改为显式 500 `TENANT_SCOPE_MISSING`（已核对仓库内租户路由均带该参数）。
+- 停车租户可被搜索与申请。`/api/org-join-requests` 与匿名组织搜索现在排除 `PARKING_TENANT_ID`。
+- 仓库卫生。29MB 的 PGlite 数据目录（含路径尾空格的 `backend/backend/data-acceptance `）此前不在忽略范围，`backend/` 根目录有 13 个 shell 误写产生的垃圾文件。现已加入 `.gitignore`（`**/data-acceptance/`、`**/persist/`、`backend/backend/`、`.plan/`、`tmp-*.txt`、`.trash-local-junk/`），垃圾文件移入 `.trash-local-junk/` 而非删除，未跟踪文件从 108 降到 94。
+- 新增 `.gitattributes`，为 109 个受控二进制显式标注 `binary`，`*.svg text eol=lf`（实测 45 个受控 SVG 无 CRLF）。
+- 文档口径对齐实测数字，并新增 `rate-limit-key.test.ts`（6 例）与 `tenant-scope.test.ts`（3 例），扩充 `p0-acceptance.test.ts` 与 `organizations.test.ts`。
+
+## 6. 风险与技术债
+
+按影响排序，均未在本轮改动：
+
+1. OpenMAIC 全量内置（见第 1 节）。建议改为 git submodule、私有 registry 包或独立部署服务，历史包袱可用 `git-filter-repo` 处理，否则仓库体积与 CI 时间会持续增长。
+2. 三端重复实现。`auth-gates.tsx` 存在 3 份（admin 453、learner 465、frontend 420 行，合计 1338 行）且已开始分化；登录守卫、会话上下文、CSRF 约定这类安全逻辑分散在三份副本里，修复需要人工同步。
+3. 设计令牌名不副实。`shared/design-tokens.css` 仅 33 行且各端另有独立 `:root`（`admin/src/styles.css`、`learner/src/styles.css`、`frontend/src/mobile.css`），同时源码里硬编码色值达 admin 110、learner 101、frontend 456 次（跨端 416 个不同值）。品牌改造与暗色模式都会落空。
+4. 无路由库。三端各自手写路由与守卫；`admin/src/App.tsx` 只有 123 行但最长单行 2673 字符（路由与页面被压成超长行），diff、review 与错误定位都很困难。
+5. CSP 处于 Report-Only 且保留 `style-src 'unsafe-inline'`（课件与互动组件大量使用元素级 `style`），`widget.ts` 的嵌入脚本同样依赖 `'unsafe-inline'`。收紧需要 nonce/hash 方案与课件侧配合。
+6. 限流键残留风险：攻击者自备合规格式 Cookie 时会生成新的 `a:<sha256>` 桶，绕过按账号计数。彻底修法是先按纯 IP 做全局桶，`authenticate()` 之后再按账号记账。已写入 `backend/README.md` 与 `IMPLEMENTATION_STATUS.md` 未完成边界。
+7. CSRF 校验对 `liveSession === false` 的个人账号跳过。这是设计而非缺陷（无成员身份就没有可用于校验的会话令牌，这类账号只能访问 `accounts.ts` 白名单接口），但需要在验收材料里显式说明。
+8. 管理端仍会对低权限角色显示部分按钮，服务端会拒绝越权，属于体验问题而非安全问题。
+9. 部门管理员只有本部门初始化视图，没有部门级编辑接口。
+10. 租户/组织双轨语义需要产品决策后才能收口（见第 4 节），无组织用户的兜底内容、模型路由与自动评分同样属于待决策项。
+
+## 7. 本地启动入口
+
+根目录分别在独立终端运行：
+
+```text
+pnpm build:maic
+pnpm --filter ola-training-backend dev
+pnpm --filter ola-training-admin dev
+pnpm --filter ola-training-learner dev
+pnpm --filter ola-training dev
+```
+
+后端先启动；浏览器访问 `http://127.0.0.1:4180`、`:4181`、`:4173`，三端 `/api` 代理到 4190。首次启动必须设置 `BOOTSTRAP_ADMIN_EMAIL` 与至少 12 位的 `BOOTSTRAP_ADMIN_PASSWORD`；系统不生成演示内容，也不写凭据文件。未指定 `DATABASE_URL` 时使用磁盘 PGlite，不要同时以两个进程访问同一数据目录。pnpm 10.26.2、仓库要求 Node.js >=22.19.0（实测环境 Node v23.9.0）；根脚本为 `pnpm build`、`pnpm test`、`pnpm test:e2e`、`pnpm lint`、`pnpm verify`。真实验收边界见 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) 的「未完成边界」。

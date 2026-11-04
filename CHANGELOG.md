@@ -1,5 +1,105 @@
 # 更新记录
 
+## 2026-11-04 — 仓库卫生、首启组织链路与限流键修正
+
+- 版本库卫生：`.gitignore` 只忽略 `**/data/`，实测 `git add -n backend/data-acceptance` 会把 29MB 的 PGlite 数据页（含账号与密码哈希）连同误建的 `backend/backend/data-acceptance /`（路径带空格）一起提交。新增 `**/data-acceptance/`、`**/persist/`、`backend/backend/`、`.plan/`、`tmp-*.txt`、`.trash-local-junk/` 六条规则；数据库目录本身**保留不动**，只是不再进版本库，是否清理由使用方决定。
+- 误生成文件：`backend/` 根下 13 个 shell 重定向写错留下的文件（`null`、`{await`、`500)console.error('DBG`、`persistTask(db`、`saveTask(req`、`[t.title`、`m.orgId`、`tmp-b.txt` 与根目录 `tmp-be.txt`）逐个核对内容为调试残片后移入 `.trash-local-junk/`，未直接删除。
+- 二进制与文本：新增 `.gitattributes`，对 png/gif/ico/woff/ttf/wav/mp4/zip/pdf 等 109 个跟踪二进制关闭换行符转换与文本 diff（开发机 `core.autocrlf=true` 下缺少这层保护）；SVG 显式 `text eol=lf`，实测 45 个跟踪 SVG 无 CRLF，不产生重排噪声。
+- 首启组织链路：迁移 013 的 `INSERT ... SELECT FROM tenants` 只在迁移那一刻执行，而首启建号在迁移**之后**才写 `tenants`/`members`，全新库实测得到「`tenants=default`、`organizations=空`、`org_members=空`」——个人空间按 `members` 把默认企业列成组织，点进去 `/api/orgs/:orgId/...` 一律 404。新增 `syncOrganizations()`（`backend/src/bootstrap.ts`），沿用 013 的 md5 编号派生（**不占用**平台审核的 `OLA-0001` 起序列）在迁移后与建号后各跑一次，既补新库也修复按旧顺序启动过的已有库。
+- 停放租户边界：`default` 只是满足 `sessions.tenant_id` 外键的会话占位（`accounts.ts` 注册、`auth.ts` 登录兜底都依赖它），不是真实企业。回填之后把它从匿名组织搜索（`/api/organizations/search`）与加入申请（`/api/org-join-requests`）里一并排除，新增 `PARKING_TENANT_ID` 常量作为单一来源，避免陌生人在搜索里看到并申请加入「默认企业」。
+- 限流键：`limitKey()` 原先写作 `req.cookies?.a || req.cookies?.b || req.headers['x-ola-client'] === 'learner' ? ... : undefined`，`||` 优先于三元，学员端请求头形同不存在，且与 `authenticate()` 各挑各的 Cookie。抽出 `sessionTokenCandidate()` 与 `isSessionToken()` 到 `backend/src/auth/sessions.ts`，两处共用同一枚令牌与同一个格式尺子；`x-ola-client: learner` 只认 `ola_learner_session`、管理端会话访问 `/api/learn/` 仍可通行，与认证侧行为一致。已在 `backend/README.md` 新增「限流键」一节记录仍存在的绕过路径（合法格式随机 Cookie 换新桶）与彻底关闭所需的改造。
+- 组织越权护栏：`requireTenant()` 在 URL 不含 `:tenantId` 时直接返回原 actor，等于把「新路由忘了写组织参数」静默降级成「按会话租户放行」。实测仓内全部租户级路由前缀都带 `:tenantId`，因此改为抛 `500 TENANT_SCOPE_MISSING`，把这类问题变成写错就可见，而不是等越权。
+- CI 与文档入库：`.github/workflows/verify.yml`（verify / PostgreSQL 集成 / 条件 e2e / 四镜像构建四个 job）、`playwright.config.ts`、`eslint.config.mjs`、`.prettierrc.json`、`scripts/`、`docs/{COMMERCIAL_PLAN,SLO,P6_DEPLOYMENT_RUN,EXPLAIN_ANALYZE}.md`、`e2e/` 与 P0–P5 新增的后端模块、迁移 009–015、测试文件此前全部只在本地未纳入版本库；本轮随其余改动分批提交，CI 第一次真正开始保护这个仓库。
+- 验证：`pnpm --filter ola-training-backend test` 由 95 项增至 **104 项全绿**（新增 `tests/{rate-limit-key,tenant-scope}.test.ts` 9 例，并在 `p0-acceptance.test.ts` 断言首启组织与成员关系、在 `organizations.test.ts` 断言停放租户不可搜索与不可申请）；`pnpm lint`、后端 `tsc --noEmit`、`pnpm build`（OpenMAIC 四包 + 后端 + 三端）全部通过。根 `pnpm verify` 测试基线重定为 **242 项**（后端 104、管理端 19、PC 学员端 11、共享课堂 25、H5 36、管理端 UI 25、PC 学员端 UI 22），此前文档写的 86/223 是旧值。`pnpm test:e2e` 需要三前端与带 `learner@ola.local` 账号的本地 `backend/data`，本轮未重跑，CI 的 `e2e` job 会在合入 main 后执行。
+
+## 2026-10-27 — P6 交付验收基线（`docs/COMMERCIAL_PLAN.md` P6）
+
+- CI：`.github/workflows/verify.yml` 增加 `integration`、条件触发的 `e2e` 与四镜像 `image` job；所有 job 只读代码权限，不读取密钥。`pnpm verify` 脚本保持不变，新增 `pnpm test:integration` 与 `pnpm test:e2e`。
+- E2E：新增 Playwright Chromium 配置与五个场景，覆盖登录/改密/邀请、fixture ASR/TTS 语音、制课暂停重试、考试交卷、PC→H5 续学。干净本地后端运行 `pnpm test:e2e`：5/5 通过。
+- 压测：新增 `scripts/load/{overview,answers,voice,authoring}.js`，分别覆盖 50/20/5/2 并发目标；SLO 写入 `docs/SLO.md`（月可用性 99.5%、登录 p95 < 500ms、语音往返 p95 < 5s）。本机未安装 k6，压测待部署机执行。
+- 部署记录：新增 `docs/P6_DEPLOYMENT_RUN.md` 与 `docs/EXPLAIN_ANALYZE.md`。本机无 Docker daemon、外部 PostgreSQL、MinIO、HTTPS 证书和真实供应商凭据，compose 实跑、k6 实跑、真实备份恢复和 PostgreSQL EXPLAIN 保持待部署机签字，未伪造结果。
+- 验证：`pnpm verify` 最终通过；独立 `pnpm --filter ola-training-backend test` 为 88/88，根测试基线为 223 项；`pnpm test:e2e` 为 5/5。`pnpm test:integration` 需要 CI 的 PostgreSQL service，尚未在本机执行。
+
+## 2026-10-26 — 前端健壮性与可商用体验（`docs/COMMERCIAL_PLAN.md` P5）
+
+- 渲染兜底：新增 `packages/classroom-ui/src/app-boundary.tsx` 的 `AppBoundary`，三端 `main.tsx` 各包一层。异常页显示原始消息与「重新加载页面」按钮而不是白屏，同时向 `POST /api/client-error` 上报一次 `{app,route,message,stack}`（`route` 取 `location.hash` 前 300 字符，两段文本各截断 2000 字符），**不发 Cookie、不发页面正文**。上报失败不再抛出——此时已经在错误页，再抛只会二次白屏。
+- 匿名上报接口：`POST /api/client-error` 不需会话（登录前也可能崩），只接受上面四个字段并校验 `app` 取值、拒绝超长文本，走 10 次/分钟限流，只落日志不写库。
+- 离线识别与提示：`useOnline()` 监听 `online`/`offline`，**只有 `navigator.onLine === false` 才算离线**——`undefined`（Node、部分 WebView）按在线处理，否则会把写操作全部误禁。`OfflineBanner` 在断网时显示「网络已断开，正在等待恢复」，且只在断网期间确实发生过一次断网后、恢复时才调用 `onRestore` 重新加载，避免首屏就出现误导性横幅。三端分别接在 `admin/src/App.tsx`、`learner/src/App.tsx`、`frontend/src/portal.tsx`。
+- 写操作离线禁用：新增 `useOfflineGuard()`（在线返回 `undefined`，离线返回禁用理由）。传输层同时兜底——`packages/learner-client` 与 `admin/src/transport.ts` 对非 `GET/HEAD` 请求在离线时直接抛 `OFFLINE`，并给出「请勿关闭页面」的说明。逐处接线的写入口：三端登录/改密/会话与安全面板之外的实际业务写入，包括课程开始与收藏（`learner/src/pages.tsx`、`frontend/src/mobile-pages.tsx`）、课时完成与开始考试（`frontend/src/mobile-workflows.tsx`）、考试保存与交卷（`learner/src/workflows.tsx` 与 `frontend/src/exam-page.tsx`，禁用条件叠加确认弹窗与倒计时状态）、训练表达与结束（两端训练页，`blocked = working || offlineReason`）、课程评价（`learner/src/pages.tsx` 成长页、`frontend/src/mobile-pages.tsx`）、站内消息已读（`learner/src/messages-page.tsx`、`frontend/src/record-pages.tsx`，失败保留重试入口）、管理端 `commit()`。离线时按钮置灰并带 `title` 说明，而不是让用户点完再看到超时。
+- 录音控件：`VoiceRecorder` 离线时禁用并朗读「网络已断开，恢复连接后才能录音上传；可以先切换到键盘输入」，录音键 44px 触达、`aria-pressed` 反映按下状态、提示语 `aria-live="polite"`。
+- PWA：`frontend/public/{manifest.webmanifest,sw.js,icon-192.png,icon-512.png}`，`src/pwa.ts` 只在生产环境且非 App 宿主（无 `window.olaTrainingReceive`）时注册。`sw.js` 的处理规则只有两条：`/api/` 一律 network-only（缓存接口会让学员看到别人的课程与过期成绩），导航请求 network-first 并回落预缓存外壳、静态资源 cache-first；`cache-control: no-store` 的响应不入缓存，缓存版本号变更即清空旧缓存。`index.html` 补 manifest 与 apple-touch-icon，nginx 对 `/sw.js` 与 `/manifest.webmanifest` 下发 `no-cache`，否则旧 sw.js 会被长期缓存且没有下发 `skipWaiting` 的机会。
+- 统一空态/错误态：`admin/src/ui.tsx` 增加 `Loading`（`role="status"`）与 `ErrorState`（`role="alert"` + 命名的重试按钮），管理端知识文件与成员两个列表的读取中/失败分支原先各写一份 `<p className="notice">` 与 `role="alert"` 组合，现在统一走这两个组件。
+- 可访问性与移动端：新增 `admin/ui-tests/states.test.mjs` 断言加载态角色、失败原因可见、重试按钮可点、空态标题与动作，以及弹窗 `role="dialog"` + `aria-modal` + `aria-labelledby` 指向标题、打开后焦点落在弹窗内、Esc 关闭；`packages/classroom-ui/test/resilience.test.mjs` 断言录音控件的可访问名/按下状态/离线禁用与环境恢复后的提示语，以及渲染异常只上报一次且上报体不含会话字段。移动端把 H5 的发送键与按住说话补到 44×44，PC 学员端的训练与助手面板 `100vh` 加 `100dvh` 回退，避免地址栏收起时底部输入区被裁。
+- 验证：`pnpm verify` 全绿，223 项测试（后端 86、管理端 19、PC 学员端 11、共享课堂 25、H5 36、管理端 UI 24、PC 学员端 UI 22）；格式检查 92 个文件受管、75 个存量文件跳过。真机离线切换、iOS 键盘遮挡与 H5 安装到桌面后的离线外壳仍需在 P6 的部署实跑中确认（浏览器侧行为无法在 jsdom 里验证）。
+
+## 2026-10-26 — 性能与数据（`docs/COMMERCIAL_PLAN.md` P4）
+
+- 迁移 `012_perf_indexes.sql`：9 个复合索引覆盖学员总览、任务完成判定、管理端列表与审计追溯（`training_sessions`、`exam_attempts`、`learning_progress`、`members`、`knowledge`、`task_items`、`assignments`、`courses`、`audit_logs`），全部 `IF NOT EXISTS`，不改变任何查询语义。
+- `/api/bootstrap` 瘦身：`knowledgeColumns` 不下发正文，`mapKnowledge` 只回 `textLength`；正文改由 `GET /api/tenants/:id/knowledge/:id/content`（`cache-control: no-store`、30 次/分钟）按需拉取，管理端详情弹窗带加载/错误态，归档判断改用 `textLength`。测试插入 50 万字正文后 bootstrap 响应体增长 < 2 KB。
+- 去 N+1：`finishedMap()` 用 5 条批量 SQL 覆盖任意数量课程版本，`overview` 的完成判定从「每门课各查一次」改为一次批处理；`accessible()` 的前置课程判定同样批量；`updateAssignments()` 从「任务数 × 课程数」次逐门查询收敛为一条集合运算 `UPDATE`；`validateAudience` 的成员校验改为 `= ANY($2::text[])`；`overview` 的可见课程与 `allowedIds` 合并为同一次查询。查询计数测试在 20 门课程 30 个任务下断言上限 24 次（实测 16）。
+- 分页：管理端成员/知识/题库/审计四个列表改 `pageQuery`（`limit/offset/query`，上限 500），返回 `{items,total,limit,offset}` 且计数与筛选同源；新增 `GET /api/tenants/:id/audit` 供「操作记录」翻页，`bootstrap` 的审计只留 100 条。学员端 `overview` 的 `attempts`/`training` 改为 `?attemptsLimit`/`?trainingLimit`（默认 50），并新增 `GET /api/learn/attempts` 与 `GET /api/learn/training` 供「我的记录」逐页读取。助手会话与课程评价也改为分页。管理端 `usePagedList` 在快照超过 200 行时自动切服务端分页，小数据量仍用本地切片，翻页不多发请求。
+- 历史页闭环：新增 `@ola/classroom-ui/history-page` 的 `useHistoryPage`（首屏一页、「加载更多」按 offset 追加、切换筛选即重置、旧响应按 generation 丢弃），PC 学员端与 H5 的「我的记录」接入，底部显示「已显示 N / total」。此前第 51 条以后的记录在页面上直接消失。
+- 状态筛选语义：`statusFilter()` 支持逗号分隔多状态，前导 `-` 表示排除。H5「已提交」= `-active`，由 SQL 生成 `NOT (status=ANY(...))`，不再先拉全量再前端过滤。
+- 累计口径修正：`overview` 的 `attempts`/`training` 截断到 50 后，`learningSummary` 的「累计训练次数/通过考试」会被读成最多 50。新增服务端 `stats` 子查询（`status<>'active'`、`status='graded' AND passed=TRUE`），`learningSummary` 优先取 `data.stats`，旧夹具无该字段时仍按数组计算。
+- 检索：`prepareSearch()` 在 PostgreSQL 上建 `pg_trgm` 表达式索引（不写 `schema_migrations`，无权限时告警并退回 ILIKE，不阻断启动）。助手检索改为把 token 拼成 OR 条件交给数据库过滤，不再把整表正文读进内存；排序仍用原 token 打分函数，PGlite 与 PostgreSQL 结果一致。
+- 验证：`pnpm verify` 全绿，217 项测试（后端 85、管理端 19、PC 学员端 11、共享课堂 23、H5 35、管理端 UI 22、PC 学员端 UI 22）；格式检查 86 个文件受管、72 个存量文件跳过。新增 `backend/tests/perf.test.ts` 6 例：bootstrap 体积断言、正文按需读取（含越权 403）、四个列表分页与 501 上限拒绝、查询计数、训练/考试记录分页与 stats 累计口径、PGlite 检索退回。`EXPLAIN (ANALYZE, BUFFERS)` 留档需要真实 PostgreSQL，随 P6 部署实跑补齐（PGlite 无法产出可参考的执行计划）；`GET /api/learn/leaderboard` 的 `LIMIT 100` 刻意保留，榜单语义就是「本企业前 100 名」。
+
+## 2026-10-26 — 生产安全与运维（`docs/COMMERCIAL_PLAN.md` P3）
+
+- 真实 IP 与限流：`Fastify({trustProxy: config.trustProxy})`（`TRUST_PROXY=1` 才开启，生产未开启时启动打印告警——直连部署下伪造 `X-Forwarded-For` 就能绕过限流）；限流键从 `req.ip` 改为 `limitKey()`，对有会话的请求按 Cookie 的 sha256 记账，匿名才回落 IP。这样同一账号换设备不会叠加额度、同企业多人共用出口 IP 也不会互相挤占。三端 nginx 补齐 `X-Real-IP` 与 `X-Forwarded-For`（`frontend/nginx.conf` 之前连 XFF 都没有，所有 H5 请求在限流里共享 nginx 容器地址）。
+- 配额：`usage.ts` 新增 `monthlyVoiceMinutes()` 与 `assertVoiceQuota()`。ASR 前硬拦截（避免外部调用产生费用），TTS 超配额降级为纯文字并在响应里回 `notice`（不丢已经生成的 AI 回复，也不静默降级）。`monthlyMinutes=0` 表示不限。
+- CSP：`backend/src/csp.ts` 生成指令集，**默认 Report-Only**，`CSP_ENFORCE=1` 才转强制。保留 `style-src 'unsafe-inline'` 是因为课件与互动组件大量使用元素级样式；脚本侧已收紧到 `script-src 'self'`。
+- 互动组件改造（关键）：父页面一旦 `script-src 'self'`，`iframe srcDoc` 里的内联脚本会被静默拦掉；而该 iframe 是 `sandbox="allow-scripts"` 的不透明源，带不了 `SameSite=strict` 的会话 Cookie。因此改为 `POST /api/learn/widget-tokens`（学员，走 `accessible()`）与 `POST /api/tenants/:id/widget-tokens`（内容角色）签发 5 分钟 HMAC token，`GET /api/widget/:token` 由服务端出 HTML 并附独立 CSP（`script-src 'unsafe-inline'`）。该路由登记进匿名白名单——token 本身就是鉴权。`sandboxHtml()` 抽到 `shared/widget-frame.ts`，避免后端与前端两处 CSP 字符串分叉；`Widget`/`ScenePlayer`/`SessionPlayer` 改为接收 `src`，拿不到 token 时显示明确错误而**不**回落到 `srcDoc`。`routerOptions.maxParamLength` 提到 512，否则默认 100 会让 token 路径直接 414。
+- 可观测性：新增 `backend/src/ops.ts`——`/api/ready`（只回 `{ready:boolean}`，停库 503）、`/api/metrics`（Prometheus 文本，路由标签取模板路径避免高基数；业务查询失败只回 `ola_metrics_partial 1`，不让抓取整体 5xx）、`/api/health` 扩展为 `database/storage/mail/trustProxy/signingKey`（密钥只给 sha256 前 8 位）。日志 `redact` 补齐 `x-ola-bridge`、`body.token`、`body.apiKey`、`body.encrypted_secret`。
+- 反向代理：三端 `nginx.conf` 统一 `server_tokens off`、gzip、`X-Content-Type-Options`、`Referrer-Policy`、180s 超时；`/assets/` 哈希文件 1 年 immutable、其余 1 天（原来把非哈希图片也设 7 天，改版后用户会看到旧图）；训练上传路径 `proxy_request_buffering off` 且单独 10m。
+- 备份（生产 PostgreSQL）：新增 `backend/src/pg-backup.ts` 与 `scripts/pg-backup.ts`（`pnpm --filter ola-training-backend data:pg`）。`pg_dump --format=custom` + `DATA_DIR` 的 files/assets/objects → 清单记迁移版本与逐表行数 → 先自校验再加密成包，**收件人公钥缺失即拒绝产出未加密备份**。数据库口令从连接串取出后走 `PGPASSWORD`，不进命令行。恢复用 `pg_restore --clean --if-exists`，随后强制三项校验：迁移版本、逐表行数、全文件 SHA-256（全量而不是抽查）。S3 模式传 `--storage=s3`，`objects/` 不进包。密钥与 `outbox`（可能含一次性链接明文）明确排除。文档 `backend/RESTORE_DRILL.md` 含命令、判据、演练记录模板与「只给数据库不给密钥必须报错」的检查项。
+- `compose.yaml` 增加 `minio`（`profiles: ["storage"]`，`minio-data` 卷）与 `S3_FORCE_PATH_STYLE` 透传；`backend/README.md` 补启用方式。
+- 验证：`pnpm verify` 全绿，211 项测试（后端 79、管理端 19、PC 学员端 11、共享课堂 23、H5 35、管理端 UI 22、PC 学员端 UI 22）。新增 `backend/tests/ops.test.ts` 4 例（账号级限流记账、CSP 头、widget token 全链路含篡改与越权、ready/metrics/health）与 `backend/tests/pg-backup.test.ts` 5 例（口令不出现在转储参数、密钥与 outbox 不进包、S3 跳过 objects、目标已存在拒绝覆盖、行数与迁移版本不一致、路径越界与全量哈希篡改）。真实 `pg_dump`/`age`、CSP 强制模式、gzip/缓存头与 3×200 并发限流仍需在 P6 的部署实跑中验证。
+
+## 2026-10-26 — 认证生命周期与安全运营（`docs/COMMERCIAL_PLAN.md` P2）
+
+- 迁移 `011_auth_lifecycle.sql`：`accounts` 增 `must_change_password/failed_attempts/locked_until/password_changed_at/email_verified_at/phone`；新增 `password_resets`、`mfa_challenges`、`totp_secrets`、`sso_configs`、`sso_states`、`member_invites`；`sessions` 增 `ip/user_agent/last_seen_at`。
+- 登录：连续 5 次错误锁定 15 分钟（HTTP 423 `ACCOUNT_LOCKED` 并返回剩余时间），每次失败与锁定都写审计（不含密码）；成功清零。`must_change_password` 期间 preHandler 只放行 `/auth/me`、`/auth/password`、`/auth/logout`、`/auth/sessions*`，其余 403 `PASSWORD_CHANGE_REQUIRED`——放行 `logout` 是避免「不能改密也不能退出」；企业强制 MFA 未绑定同理（403 `MFA_REQUIRED`，只放行绑定与退出）。
+- 密码重置：`POST /auth/forgot-password` 对存在与不存在的邮箱返回同一响应，令牌 32 字节、库中只存 sha256、30 分钟有效；重置成功删除该账号全部会话并写审计。邀请：管理员按成员发一次性链接（7 天），接受即建号绑定；同一邀请二次使用返回 409 并提示去登录或找回密码。
+- MFA：手写 TOTP（RFC 6238，±1 步容差）与 base32（RFC 4648），`node:crypto` 实现 HMAC-SHA1；8 枚一次性恢复码只存 sha256，明文只返回一次；密码通过后先发短时 `mfa_challenges`，验证码通过才建会话；企业可在 `tenants.settings.security` 强制并要求宽限期。
+- SSO：OIDC 授权码 + PKCE(S256) + RS256 `id_token` 校验（`node:http(s)` + `node:crypto` 手写 JWK 验签与 `discovery`），`state` 只存 sha256、5 分钟过期；按 `email` 匹配成员并校验域名白名单；身份服务不可达映射为 502 `SSO_UNREACHABLE`，生产强制 HTTPS。平台控制台新增跨企业租户列表、停用/恢复与本月用量。
+- 通知层 `backend/src/notify/`：手写 SMTP（含 STARTTLS/AUTH）与阿里云短信 HMAC-SHA1 签名；未配置 SMTP 或投递失败时写入 `DATA_DIR/outbox/*.json`（0600），使 `pnpm verify` 无需外部服务也能跑通找回密码与邀请全链路。
+- 前端三端补齐：忘记密码、重置密码页、强制改密门、MFA 绑定门、邀请接受页、登录第二步验证码。管理端另加「账号与登录安全」面板（个人二次验证、企业策略、SSO 配置、逐设备会话踢出）与平台控制台；成员行新增「邀请加入」（与「开通账号」并存）。
+- 配置与部署：`backend/.env.example` 与 `compose.yaml` 补齐 `PUBLIC_URL`、`REQUIRE_PASSWORD_CHANGE`、平台语音密钥、S3、SMTP、短信变量。
+- 验证：`pnpm verify` 全绿，202 项测试（后端 70、管理端 19、PC 学员端 11、共享课堂 23、H5 35、管理端 UI 22、PC 学员端 UI 22）。新增 `backend/tests/{auth-lifecycle,invites,totp,sso}.test.ts` 共 13 个用例；SSO 用例用本地 fake IdP 校验 PKCE、`state` 重放与域名拒绝。真实 IdP 联调仍需部署方提供 Keycloak/Authing 测试租户。
+
+## 2026-10-26 — 语音对练与评分（`docs/COMMERCIAL_PLAN.md` P1）
+
+- 迁移 `010_voice.sql`：`voice_provider_settings`、`audio_assets`（`sha256` 去重、`expires_at` 留存）、`usage_events`，并为 `training_sessions`/`training_messages` 增列 `mode/ai_persona/auto_score` 与 `speaker/audio_asset_id/transcript/metrics`。
+- 后端新增 `crypto.ts`（AES-256-GCM，AAD 绑定租户）、`outbound.ts`（DNS 固定、禁重定向、响应体积与总超时）、`storage.ts`（S3 惰性加载，缺失时回落 `DATA_DIR/objects`）、`usage.ts`、`voice/{provider,openai-compatible,dashscope,voices,metrics,retention,index}.ts`。密钥解析为租户优先、平台兜底，UI 显示来源；密钥只以密文入库、不回显。
+- 训练链路改为两段式，不再一次请求串行三段外部调用：`POST /training/:id/utterances` 先落音频再 ASR（失败保留音频、`transcript=null`，可 `POST .../messages/:id/retry` 重试识别），`POST /training/:id/replies` 再取客户回复并 TTS。上传按 `clientMessageId` + `sha256` 幂等，重复不同内容返回 409；单条上限 60 秒 / 8 MB；`GET /api/{learn,admin}/audio/:id` 支持 Range 206 且按会话归属鉴权。
+- 评分：`content .6 / pronunciation .2 / fluency .2`（缺失项按剩余权重归一化），内容由模型按 rubric 打分，发音取词级置信度、流利度按语速/停顿/填充词计算；`auto_score` 只作初评，完成判定仍由管理员确认。新增学员自助 `POST .../recordings/purge` 与 `voice/retention.ts` 过期清理，删除只写 assetId 前 8 位。
+- 前端新增共享组件 `@ola/classroom-ui/voice`（`VoiceRecorder` 按住说话、能力探测与具体降级原因、格式协商 `webm;codecs=opus → webm → mp4`、60 秒自动停止、失败保留 Blob 可重试、一次性留存告知；`AudioClip`、`VoiceMetricsLine`）。PC 学员端与 H5 训练页改为「按住说话 / 键盘输入」双模，气泡显示转写、播放与指标；复盘页展示 AI 初评与「删除我的录音」。
+- `LearnerTransport.upload`：不设 `content-type` 交给浏览器带 boundary，保留三件套头与 CSRF 自动恢复，上传单独 30s 超时。
+- 管理端新增 `voice-settings-panel.tsx`（TTS/ASR 配置、留空保留密钥、验证已保存配置、试听、留存/权重/额度/自动通过线、本月用量），`review-panel.tsx` 增加逐条录音播放、转写指标与「采纳初评分数」。`frontend/APP_EMBEDDING.md` 补麦克风章节（iOS/Android 权限、`RESOURCE_AUDIO_CAPTURE`、`mediaTypesRequiringUserActionForPlayback`）。
+- 验证：`pnpm verify` 全绿，189 项测试（后端 57、管理端 19、PC 学员端 11、共享课堂 23、H5 35、管理端 UI 22、PC 学员端 UI 22）。`backend/tests/voice-flow.test.ts` 用本地 OpenAI 兼容 fixture 跑通上传→ASR→指标→客户回复→TTS→初评→删除录音→平台兜底全链路。真实供应商 5 句中文验收与实机麦克风联调仍需部署方提供密钥与设备。
+
+## 2026-10-26 — 去 Demo 化与首启改造（`docs/COMMERCIAL_PLAN.md` P0）
+
+- 首启不再生成随机密码或 `bootstrap-credentials.txt`：所有环境首次启动必须提供 `BOOTSTRAP_ADMIN_EMAIL` 与 ≥12 位 `BOOTSTRAP_ADMIN_PASSWORD`，缺失即明确报错退出；`compose.yaml` 同步改为必填。`Config.adminEmail` 默认值改为空串，存在性校验落在首启阶段，避免已完成初始化的实例每次重启都要重新提供。
+- `shared/seed.ts` 移入 `backend/tests/fixtures/seed.ts`（内容逐字保留），`initialize()` 增加可选 `{seed}`；生产路径不再写入任何演示企业、成员、课程与考题，无 seed 时保留单租户骨架保证首管理员有成员关系。删除 `admin/src/seed.ts`。
+- 迁移 `009_demo_purge_and_password_flag.sql`：新增 `accounts.must_change_password`（默认 false，改密流程在 P2 落地）与 `tenants.settings` 容器，并按外键顺序清理 `fujian`/`haichuan` 演示租户及其从属记录。该迁移不可逆，回滚方式为恢复执行前备份。
+- 删除孤儿演示文件：`frontend/src/mock.ts`、`frontend/prototype/`（`App.tsx` + `mock.ts`）、`backend/scripts/setup-{classroom,cross-device,learner}-demo.mjs`。图片资源全部保留（管理端封面下拉与多处缺图兜底仍引用）。
+- 文案清理：管理端登录页去掉预填邮箱与「本机凭据文件」说明，帮助面板与制课面板去掉「后期/尚未完成/仍需验收」等未完成措辞；`backend/tests/backend.test.ts` 仅 1 处业务断言随之调整（`/尚未开放/` → `/不支持该互动形式/`），`local-backup.test.ts` 的迁移版本数组改为「从 1 起连续无缺号」的连续性断言。
+- 文档同步 `README.md`、`admin/README.md`、`learner/README.md`、`backend/README.md`、`backend/.env.example`、`frontend/STYLE-GUIDE.md`、`IMPLEMENTATION_STATUS.md`、`docs/REFACTOR_PLAN.md`（含推翻「不做 ASR/TTS」的旧边界）。
+- 验证：`pnpm verify` 全绿；`backend/tests/p0-acceptance.test.ts` 覆盖空库无凭据文件首启；全仓 `grep` 无「尚未完成/安排在后期/仍需验收/bootstrap-credentials」。
+
+## 2026-10-26 — 护栏、体积与双端收敛（`docs/REFACTOR_PLAN.md` P0–P3）
+
+- 新增根护栏：`pnpm verify`（lint → 格式 → 构建 → 测试）、`eslint.config.mjs` + `eslint-suppressions.json`（存量问题按文件计数冻结）、`.prettierrc.json` 与增量格式门 `scripts/check-format.mjs`、`.github/workflows/verify.yml`。存量 32 个文件不做一次性重排，保留 `git blame`。
+- 删除 11 个零引用静态资源（含 3 份 1.9 MB 头像 PNG 与 1.1 MB 课程插画），页面继续使用同目录 WebP；`public/assets` 死资源 0。
+- shiki 由全量 bundle 改为 `shiki/core` + 17 种显式语言 + JS 正则引擎，去掉 250+ 语言懒加载块与 608 KB wasm；补丁以 `[OLA PATCH]` 标注，写入 `shared/openmaic-baseline.json` 与 `WORKSPACE.md`。
+  - 产物：`admin/dist` 320 JS / 12.0 MB → 99 文件 / 5.82 MB（JS 31 / 4.45 MB）；`learner/dist` 16.7 MB → 103 文件 / 5.98 MB；`frontend/dist` 105 文件 / 6.04 MB。
+- 后端按资源拆文件：`learning.ts` → `learning/{exam,training,progress,course-access,types}`，`portal.ts` → `portal/{assistant,social,helpers}`，`admin.ts` 资源实现移至 `admin/{courses-tasks,shared}.ts`；均为纯搬运加类型补充，`backend/src` 的 `any` 75 → 25。
+- 双学员端组件层收敛到 `@ola/classroom-ui`：新增 `learner-ui.tsx`（Loading/Empty/ErrorState/Progress/PageTitle/Modal/Cover）、`knowledge-download.tsx` 与 `learner-ui.css`；`learner/src/ui.tsx` 降为转发，H5 通过注入 `run` 保留 App 宿主下载分支与 `.empty` 样式。`frontend/src` 文件统一 `mobile-` 前缀，同名文件 7 → 2。
+- 文档收敛：`IMPLEMENTATION_STATUS.md` 压缩为"当前能力 + 未完成边界"，历史计划迁入 `docs/history/`，本计划落盘为 `docs/REFACTOR_PLAN.md`，根目录 `.md` 9 → 5。
+- 验证：`pnpm verify` 全绿，177 项测试断言零改动（后端 45、管理端 19、PC 学员端 11、共享课堂 23、H5 35、管理端 UI 22、PC 学员端 UI 22）。
+
 ## 2026-10-17 — 优化了交互体验流程
 
 - 统一管理端、PC学员端和移动H5的状态提示、返回路径、详情标签与课堂续学行为。
@@ -27,7 +127,7 @@
 
 验证：最近根测试170/170通过，包含角色入口、报告分页与迟到响应、读取/摘要/导出故障恢复、评价关闭保护与保存防重；最终管理端UI测试18/18与构建通过。内容作者和部门管理员工作台，以及报告错误/空态/末页、评价关闭/失败、考试评分校验均有四档浏览器记录；实际CSV导出覆盖31名成员、62条课程记录、20字段，并核对已保存的训练85分。H5/PC、OpenMAIC集成包及后端沿用未改代码的前轮构建结果。指定业务路径与视口有实际浏览器验收记录，不能替代全部页面状态。示范任务完成学习、训练、正式考试、人工评价与报告对账。
 
-范围说明：实际性能、全页面异常状态与完整可访问性仍继续按UX_AI_EXECUTION_PLAN.md验收；本次提交不代表生产部署放行。原生App、实时多角色导师、ASR/TTS及自动评分保持后续阶段边界。原始截图和详细运行记录按用户要求保存在本地audit目录，不纳入Git；密钥、账号凭据、运行数据库和构建输出同样不入库。
+范围说明：实际性能、全页面异常状态与完整可访问性仍继续按 `docs/history/UX_AI_EXECUTION_PLAN.md` 验收；本次提交不代表生产部署放行。原生App、实时多角色导师、ASR/TTS及自动评分保持后续阶段边界。原始截图和详细运行记录按用户要求保存在本地audit目录，不纳入Git；密钥、账号凭据、运行数据库和构建输出同样不入库。
 
 - 课程编辑器的未保存确认移至固定底栏并聚焦继续编辑，确认期间禁用编辑与保存；保存时锁定画布、文字编辑和浮动工具栏，保留撤销历史。保存失败聚焦错误提示并保留内容，底栏持续显示保存中提示，错误正文调整为14px。
 

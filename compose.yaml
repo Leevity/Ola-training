@@ -5,43 +5,91 @@ services:
       POSTGRES_DB: ola_training
       POSTGRES_USER: ola
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    volumes: ['postgres-data:/var/lib/postgresql/data']
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ola -d ola_training"]
+      test: ['CMD-SHELL', 'pg_isready -U ola -d ola_training']
       interval: 5s
       timeout: 5s
       retries: 20
+  # Optional S3-compatible storage for voice assets: `docker compose --profile storage up -d`.
+  # Without it the backend writes to the knowledge-data volume under objects/.
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    profiles: ['storage']
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+    volumes: ['minio-data:/data']
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/minio/health/live']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
   backend:
-    build: {context: ., dockerfile: backend/Dockerfile}
+    build: { context: ., dockerfile: backend/Dockerfile }
     environment:
       DATABASE_URL: postgresql://ola:${POSTGRES_PASSWORD}@postgres:5432/ola_training
       ADMIN_ORIGIN: ${ADMIN_ORIGIN:?Set HTTPS ADMIN_ORIGIN}
       LEARNER_ORIGIN: ${LEARNER_ORIGIN:-}
       MOBILE_ORIGIN: ${MOBILE_ORIGIN:-}
-      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@ola.local}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?Set initial admin email}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set initial admin password}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      WIDGET_SIGNING_KEY: ${WIDGET_SIGNING_KEY:-}
+      CSP_ENFORCE: ${CSP_ENFORCE:-}
       OPENMAIC_URL: ${OPENMAIC_URL:-}
       OLA_BRIDGE_SECRET: ${OLA_BRIDGE_SECRET:-}
       AI_CONFIG_ENCRYPTION_KEY: ${AI_CONFIG_ENCRYPTION_KEY:-}
-    volumes: ["knowledge-data:/app/backend/data"]
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      REQUIRE_PASSWORD_CHANGE: ${REQUIRE_PASSWORD_CHANGE:-true}
+      # One-time links (password reset, member invite) need a mail channel; without SMTP
+      # they are written to the mounted data volume under outbox/.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMS_ACCESS_KEY_ID: ${SMS_ACCESS_KEY_ID:-}
+      SMS_ACCESS_KEY_SECRET: ${SMS_ACCESS_KEY_SECRET:-}
+      SMS_SIGN_NAME: ${SMS_SIGN_NAME:-}
+      SMS_TEMPLATE_CODE: ${SMS_TEMPLATE_CODE:-}
+      PLATFORM_TTS_BASE_URL: ${PLATFORM_TTS_BASE_URL:-}
+      PLATFORM_TTS_MODEL: ${PLATFORM_TTS_MODEL:-}
+      PLATFORM_TTS_VOICE: ${PLATFORM_TTS_VOICE:-alloy}
+      PLATFORM_TTS_API_KEY: ${PLATFORM_TTS_API_KEY:-}
+      PLATFORM_ASR_BASE_URL: ${PLATFORM_ASR_BASE_URL:-}
+      PLATFORM_ASR_MODEL: ${PLATFORM_ASR_MODEL:-}
+      PLATFORM_ASR_API_KEY: ${PLATFORM_ASR_API_KEY:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-1}
+    volumes: ['knowledge-data:/app/backend/data']
     depends_on:
-      postgres: {condition: service_healthy}
+      postgres: { condition: service_healthy }
     restart: unless-stopped
   admin:
-    build: {context: ., dockerfile: admin/Dockerfile}
-    ports: ["127.0.0.1:4180:80"]
+    build: { context: ., dockerfile: admin/Dockerfile }
+    ports: ['127.0.0.1:4180:80']
     depends_on: [backend]
     restart: unless-stopped
   learner:
-    build: {context: ., dockerfile: learner/Dockerfile}
-    ports: ["127.0.0.1:4181:80"]
+    build: { context: ., dockerfile: learner/Dockerfile }
+    ports: ['127.0.0.1:4181:80']
     depends_on: [backend]
     restart: unless-stopped
   mobile:
-    build: {context: ., dockerfile: frontend/Dockerfile}
-    ports: ["127.0.0.1:4173:80"]
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    ports: ['127.0.0.1:4173:80']
     depends_on: [backend]
     restart: unless-stopped
 volumes:
   postgres-data:
   knowledge-data:
+  minio-data:
