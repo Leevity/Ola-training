@@ -15,6 +15,7 @@
 ## 2026-11-04（第二批）— e2e 凭据出库、类型检查补位与 CI 触发修正
 
 - **凭据泄露修正（需要轮换）**：`e2e/lib/api.ts` 此前硬编码 `admin@ola.local` / `learner@ola.local` 的口令，实测这两个值与本机 `backend/data/bootstrap-credentials.txt`、`learner-demo-credentials.txt` 完全一致，即真实首启管理员口令被写进了受版本控制的文件（随上一批提交进入本地 git 历史，尚未推送）。现改为仅从 `E2E_ADMIN_EMAIL`/`E2E_ADMIN_PASSWORD`/`E2E_LEARNER_PASSWORD` 读取，仓库内不留任何真实口令；缺失时 `signedIn()` 直接抛出可读错误而不是拿到 401。**该口令应视为已泄露并在环境内轮换**；两个凭据 txt 是早期演示播种的残留，当前代码既不写也不读（`git grep` 与 `p0-acceptance.test.ts` 的反向断言均可证），可直接删除。
+- **历史重写（本次提交之后完成）**：口令曾随上一批提交进入本地历史，因此用 `git filter-branch --force --index-filter` 把 9 个本地提交里所有仍含该口令的 `e2e/lib/api.ts` 版本换成环境变量版本，随后删除 `refs/original/refs/heads/feat/commercial-baseline`、`git reflog expire --expire=now --all` 与 `git gc --prune=now`。核对方式：`git cat-file --batch-all-objects --batch | grep -c <口令>` 得 0；重写前后 HEAD 的 tree 同为 `980af0cf`，即最终内容逐字节未变；提交数量、信息与顺序保持原样。分支未推送，`origin/main` 仍在改动之前。**口令本身仍需在使用环境内轮换**，`backend/data/` 下两个凭据 txt 需要手动删除。
 - **e2e 前置条件文档化**：新增 [docs/E2E.md](docs/E2E.md)，写明必须有已播种的管理员账号、`provisionLearner()` 从 `backend/data/outbox` 读邀请邮件因而会改动本机数据、以及 CI 干净 checkout 无法直接跑 e2e 的原因。
 - **`pnpm test:e2e` 自举**：`playwright.config.ts` 的 `webServer` 之前只拉起三端 Vite，后端 4190 需要手工启动，现在补上后端项（健康探测 `GET /api/health`，`reuseExistingServer` 保持复用已在跑的实例）。
 - **e2e 纳入静态检查**：`e2e/` 与 `playwright.config.ts` 此前既不在 ESLint 范围也没有 tsconfig，属于「改了也不报错」的死角。新增 `tsconfig.e2e.json` + `pnpm run typecheck:e2e`，并把该步骤接进 `verify` 与 `test:e2e`；`lint` 脚本增加 `e2e` 目录。根 `devDependencies` 补 `typescript@^5.9.3`（原先 `tsc` 只是被动存在于 `node_modules/.bin`，CI 的 `--frozen-lockfile` 安装不保证提供它）。
