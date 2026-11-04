@@ -1,7 +1,7 @@
 import type { Actor } from "./auth.ts";
 import type { Queryable } from "./db.ts";
 import { courseVisible } from "./content-access.ts";
-import { finished } from "./learning.ts";
+import { finished } from "./learning/index.ts";
 
 /** Structured personal learning lookup, independent of model configuration. */
 export async function personalLearningAnswer(

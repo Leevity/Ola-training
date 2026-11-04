@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { classroomSchema } from './maic-contract.ts';
 export const id=z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/);
+/** Reads one validated path parameter without casting the whole params object. */
+export const pathId=(params:unknown,key='id')=>id.parse((params as Record<string,unknown>)[key]);
 export const audienceSchema=z.object({mode:z.enum(['enterprise','departments','members']),departments:z.array(z.string().trim().min(1).max(80)).max(100).default([]),memberIds:z.array(id).max(10000).default([])});
 const text=(max=500)=>z.string().trim().max(max);
 const required=(max=80)=>text(max).min(1);

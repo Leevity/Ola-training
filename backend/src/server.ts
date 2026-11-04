@@ -3,6 +3,7 @@ import { openDatabase } from "./db.ts";
 import { initialize } from "./bootstrap.ts";
 import { buildApp } from "./app.ts";
 import { acquireDataLock } from "./data-lock.ts";
+import { startRetentionJob } from "./voice/retention.ts";
 const config = readConfig();
 // PostgreSQL supports multiple API instances; the local PGlite directory does not.
 const release = config.databaseUrl
@@ -10,10 +11,12 @@ const release = config.databaseUrl
   : await acquireDataLock(config.dataDir, "server");
 let db: Awaited<ReturnType<typeof openDatabase>> | undefined,
   app: Awaited<ReturnType<typeof buildApp>> | undefined;
+let stopRetention: (() => void) | undefined;
 let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
+  stopRetention?.();
   try {
     await app?.close();
   } finally {
@@ -38,6 +41,7 @@ try {
         }),
     );
   await app.listen({ host: config.host, port: config.port });
+  stopRetention = startRetentionJob(db, config);
 } catch (error) {
   await stop();
   throw error;

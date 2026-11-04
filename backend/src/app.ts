@@ -9,18 +9,31 @@ import type { Database } from './db.ts';
 import type { Config } from './config.ts';
 import { HttpError } from './errors.ts';
 import { registerAuth } from './auth.ts';
+import { registerAccountRoutes } from './accounts.ts';
+import { registerPlatformRoutes } from './platform.ts';
+import { registerOrgContent } from './org-content.ts';
+import { registerOrgRoutes } from './org.ts';
+import { registerOrgTasks } from './org-tasks.ts';
+import { registerOrgReports } from './reports.ts';
+import { registerOperations } from './operations.ts';
 import { registerAdmin } from './admin.ts';
-import { registerLearning } from './learning.ts';
+import { registerLearning } from './learning/index.ts';
 import { registerIntegration } from './integration.ts';
-import { registerPortal } from './portal.ts';
+import { registerPortal } from './portal/index.ts';
 import { registerAIProvider } from './ai-provider.ts';
 import { registerAuthoring } from './authoring.ts';
 import { registerMaterialParser } from './material-parser.ts';
 import { registerClassroomRuntime } from './classroom-runtime.ts';
 import { registerTaskReports } from './task-reports.ts';
+import { registerVoiceRoutes } from './voice/index.ts';
+import { limitKey } from './limit-key.ts';
+import { registerOpsRoutes } from './ops.ts';
+import { registerWidgetRoutes } from './widget.ts';
+import { registerGeneration } from './generation/index.ts';
+import { cspDirectives } from './csp.ts';
 export async function buildApp(db:Database,config:Config,logger=false){
- const app=Fastify({logger:logger?{redact:['req.headers.cookie','req.headers.authorization','req.headers["x-csrf-token"]','body.password','body.currentPassword','body.apiKey']}:false,bodyLimit:2*1024*1024,requestTimeout:120000,trustProxy:false});
- await app.register(cookie);await app.register(helmet,{contentSecurityPolicy:false});await app.register(multipart,{limits:{fileSize:10*1024*1024,files:1,fields:2,parts:3}});await app.register(rateLimit,{global:true,max:600,timeWindow:'1 minute'});
+ const app=Fastify({logger:logger?{redact:['req.headers.cookie','req.headers.authorization','req.headers["x-csrf-token"]','req.headers["x-ola-bridge"]','body.password','body.currentPassword','body.token','body.apiKey','body.encrypted_secret']}:false,bodyLimit:2*1024*1024,requestTimeout:120000,trustProxy:config.trustProxy,routerOptions:{maxParamLength:512}});
+ await app.register(cookie);await app.register(helmet,{contentSecurityPolicy:{directives:cspDirectives(config),reportOnly:config.cspReportOnly}});await app.register(multipart,{limits:{fileSize:10*1024*1024,files:1,fields:2,parts:3}});await app.register(rateLimit,{global:true,max:600,timeWindow:'1 minute',keyGenerator:limitKey});
  app.setErrorHandler((error,req,reply)=>{
   if(error instanceof HttpError)return reply.code(error.status).send({error:{code:error.code,message:error.message},requestId:req.id});
   if(error instanceof ZodError)return reply.code(400).send({error:{code:'INVALID_REQUEST',message:error.issues.map(i=>`${i.path.join('.')}: ${i.message}`).slice(0,5).join('；')},requestId:req.id});
@@ -30,8 +43,7 @@ export async function buildApp(db:Database,config:Config,logger=false){
   if(e.statusCode&&e.statusCode<500)return reply.code(e.statusCode).send({error:{code:e.code||'INVALID_REQUEST',message:e.statusCode===413?'文件或请求过大':'请求格式不正确'},requestId:req.id});
   req.log.error(error,'Request failed');return reply.code(500).send({error:{code:'INTERNAL_ERROR',message:'服务处理失败，请稍后重试'},requestId:req.id});
  });
- await registerAuth(app,db,config);
- app.get('/api/health',async()=>{await db.query('SELECT 1');return {ok:true,database:db.kind};});
- await registerCourseAssets(app,db,config);await registerAdmin(app,db,config);await registerLearning(app,db);await registerIntegration(app,db,config);await registerPortal(app,db,config);await registerAIProvider(app,db,config);await registerMaterialParser(app,db,config);await registerAuthoring(app,db,config);await registerClassroomRuntime(app,db);await registerTaskReports(app,db);
+ await registerAuth(app,db,config);await registerAccountRoutes(app,db,config);await registerPlatformRoutes(app,db,config);await registerOrgRoutes(app,db,config);await registerOrgContent(app,db,config);await registerOrgTasks(app,db);await registerOrgReports(app,db);await registerOperations(app,db);await registerOpsRoutes(app,db,config);await registerWidgetRoutes(app,db,config);
+ await registerGeneration(app,db,config);await registerCourseAssets(app,db,config);await registerAdmin(app,db,config);await registerLearning(app,db,config);await registerIntegration(app,db,config);await registerPortal(app,db,config);await registerAIProvider(app,db,config);await registerVoiceRoutes(app,db,config);await registerMaterialParser(app,db,config);await registerAuthoring(app,db,config);await registerClassroomRuntime(app,db);await registerTaskReports(app,db);
  return app;
 }

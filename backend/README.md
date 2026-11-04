@@ -31,7 +31,7 @@ pnpm --filter ola-training-backend start
 
 其他终端分别运行 `pnpm --filter ola-training-admin dev`、`pnpm --filter ola-training-learner dev` 和 `pnpm --filter ola-training dev`。管理端为 http://127.0.0.1:4180，PC学员端4181，H5为4173，各端 `/api` 代理到后端4190。需配置环境时参考 `backend/.env.example`，保留已有本地配置；不要重复启动后端访问同一PGlite目录。开发热重启使用 `pnpm --filter ola-training-backend dev` 替代 start。详见 [工作区说明](../WORKSPACE.md)。
 
-首次开发启动创建两个示例企业；邮箱 `admin@ola.local`，随机密码写入 `backend/data/bootstrap-credentials.txt`，只生成一次。账号密码由 scrypt 加盐散列存储。正式环境首次启动必须设置 BOOTSTRAP_ADMIN_PASSWORD（至少 12 位），不生成演示内容。环境变量详见 `.env.example`。
+所有环境首次启动必须设置 `BOOTSTRAP_ADMIN_EMAIL` 与至少 12 位 `BOOTSTRAP_ADMIN_PASSWORD`；不生成演示内容、不写凭据文件。
 
 ## 已实现的数据与规则
 
@@ -41,10 +41,16 @@ pnpm --filter ola-training-backend start
 - 知识文件上传、原文件下载、SHA256 元数据和归档；单文件 10MB。TXT/Markdown 提取 UTF-8 文本；PDF文本层、DOCX/PPTX 可通过解析接口提取正文，保留原件和失败状态。扫描件 OCR 和向量检索未接入。
 - 考试题目、试卷快照、服务端计时、次数限制、答案保存、客观题评分和主观题人工阅卷；客户端无法上报自定成绩。
 - 学员自己的任务、课程版本、学习进度；顺序任务前置校验和幂等完成记录。
-- 训练会话、学员消息、提交及管理员人工评价；AI 对练、语音识别及自动评分尚未接入。
+- 训练会话、学员消息、提交及管理员人工评价；语音对练（按住说话 → ASR 转写 → 模型客户回复 → TTS 播放）、客观指标与 AI 初评已接入，最终评价仍由管理员确认。
 - 企业维度统计、审计记录、可选 If-Match 并发版本校验、跨企业复合外键。
 
 租户隔离采用共享数据库、租户字段、会话校验、查询约束和复合外键；目前没有数据库 RLS 或独立企业数据库。企业管理员维护成员和任务；内容作者维护课程、题目和知识；部门管理员的初始化视图限本部门，暂不提供部门级编辑接口。管理端部分按钮仍对较低权限角色显示，服务端会拒绝越权操作。
+
+### 限流键
+
+全局限流 600 次/分钟，键由 `backend/src/limit-key.ts` 生成，且与 `authenticate()` 共用 `sessionTokenCandidate()` 选同一枚会话 Cookie：带合法令牌的请求按令牌 sha256 归入账号桶，其余退回真实客户端 IP（因此前置代理必须开 `TRUST_PROXY`，否则整站共用代理那一个桶）。注册、组织搜索、渲染异常上报等昂贵接口另有各自的 `config.rateLimit`。
+
+已知残留：`onRequest` 阶段还无法确认令牌是否对应有效会话，自带合法格式随机 Cookie 的请求可以换到新桶。要彻底关掉，需要把全局限流退回纯 IP 键，再在 `authenticate()` 之后按 `req.actor` 追加一层账号额度；本期未做，压测（`scripts/load/`）应在部署机上覆盖这一路径。
 
 ## API 约定
 
@@ -54,24 +60,26 @@ PC 学员端已在 `learner/` 实现并接入。新增 `/api/learn/overview`、�
 
 `GET /api/bootstrap` 返回当前管理视图及 revision。管理写接口可传 `If-Match: <revision>`，过期返回 409，重新读取再编辑。企业 URL 的 tenantId 必须与会话当前企业一致；先调用切换接口才能访问另一企业。
 
-| 接口 | 作用 |
-| --- | --- |
-| GET `/api/health` | 数据库健康检查 |
-| GET `/api/auth/me`；POST `/api/auth/logout`、`switch-tenant`、`password` | 会话、退出、切换企业、改密（改密后全部会话失效） |
-| POST `/api/platform/tenants` | 平台开通企业 |
-| GET/POST `/api/tenants/:tenantId/courses`；GET/PUT `courses/:id` | 课程列表、创建、读取、更新 |
-| GET `courses/:id/versions`；POST `courses/:id/archive`、`restore` | 完整历史版本与归档恢复 |
-| GET/POST `tasks`；PUT `tasks/:id`；POST `tasks/:id/archive` | 任务草稿、发布与归档 |
-| GET/POST `members`；PUT `members/:id`；POST `members/:id/account` | 成员、启停与开通登录 |
-| PUT `settings`；GET `reports` | 企业设置、统计与审计 |
-| GET/POST `knowledge`；GET `knowledge/:id/download`；POST `knowledge/:id/archive`、`restore` | multipart 文件上传及管理 |
-| GET/POST `questions`；PUT `questions/:id` | 当前题库读取、新增与修订；下次发布冻结到版本 |
-| GET `/api/learn/tasks`、`courses`、`progress` | 学员任务、已发布课程及个人进度 |
-| GET `/api/learn/courses/:id/versions/:version`；POST `/api/learn/progress` | 版本内容与学习完成事件 |
-| POST `/api/learn/exams/:id/attempts` | 指定版本开始考试，返回无标准答案的试卷 |
-| GET `/api/learn/attempts/:id`；PUT `answers`；POST `submit` | 查看考试、保存答案、服务端评分 |
-| POST `/api/learn/training`；GET `/api/learn/training/:id`；POST `messages`、`finish` | 训练与消息持久化 |
-| GET `/api/tenants/:tenantId/exam-attempts`、`training` 及各自 `/:id`；POST 各自 `/:id/review` | 管理员查询、详情与人工评价（列表支持 status/limit/offset） |
+| 接口                                                                                          | 作用                                                                                                      |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| GET `/api/health`                                                                             | 数据库健康检查；另回存储、邮件渠道、`trustProxy` 与签名密钥指纹                                           |
+| GET `/api/ready`、`/api/metrics`                                                              | 就绪探针（只回 `{ready}`）与 Prometheus 文本指标；`/api/metrics` 需 `x-metrics-token`，未配置时仅私有网段 |
+| GET `/api/widget/:token`                                                                      | 互动组件 HTML，5 分钟 HMAC 令牌即鉴权，带独立 CSP                                                         |
+| GET `/api/auth/me`；POST `/api/auth/logout`、`switch-tenant`、`password`                      | 会话、退出、切换企业、改密（改密后全部会话失效）                                                          |
+| POST `/api/platform/tenants`                                                                  | 平台开通企业                                                                                              |
+| GET/POST `/api/tenants/:tenantId/courses`；GET/PUT `courses/:id`                              | 课程列表、创建、读取、更新                                                                                |
+| GET `courses/:id/versions`；POST `courses/:id/archive`、`restore`                             | 完整历史版本与归档恢复                                                                                    |
+| GET/POST `tasks`；PUT `tasks/:id`；POST `tasks/:id/archive`                                   | 任务草稿、发布与归档                                                                                      |
+| GET/POST `members`；PUT `members/:id`；POST `members/:id/account`                             | 成员、启停与开通登录                                                                                      |
+| PUT `settings`；GET `reports`                                                                 | 企业设置、统计与审计                                                                                      |
+| GET/POST `knowledge`；GET `knowledge/:id/download`；POST `knowledge/:id/archive`、`restore`   | multipart 文件上传及管理                                                                                  |
+| GET/POST `questions`；PUT `questions/:id`                                                     | 当前题库读取、新增与修订；下次发布冻结到版本                                                              |
+| GET `/api/learn/tasks`、`courses`、`progress`                                                 | 学员任务、已发布课程及个人进度                                                                            |
+| GET `/api/learn/courses/:id/versions/:version`；POST `/api/learn/progress`                    | 版本内容与学习完成事件                                                                                    |
+| POST `/api/learn/exams/:id/attempts`                                                          | 指定版本开始考试，返回无标准答案的试卷                                                                    |
+| GET `/api/learn/attempts/:id`；PUT `answers`；POST `submit`                                   | 查看考试、保存答案、服务端评分                                                                            |
+| POST `/api/learn/training`；GET `/api/learn/training/:id`；POST `messages`、`finish`          | 训练与消息持久化                                                                                          |
+| GET `/api/tenants/:tenantId/exam-attempts`、`training` 及各自 `/:id`；POST 各自 `/:id/review` | 管理员查询、详情与人工评价（列表支持 status/limit/offset）                                                |
 
 表中未写完整前缀的管理接口均属于 `/api/tenants/:tenantId/`；答案与训练子接口均接在对应 `:id` 后。准确字段校验见 `src/schemas.ts`、`src/learning.ts`，可运行示例见 `tests/backend.test.ts`。错误返回 `code`、`message`；400 参数、401 登录、403 权限、404 资源、409 冲突、413 超限、503 AI 未配置。题库编辑/删除 UI、管理员密码重置与完整运营管理仍需后续扩展。
 
@@ -91,11 +99,13 @@ PC 学员端已在 `learner/` 实现并接入。新增 `/api/learn/overview`、�
 
 仓库根目录提供 `compose.yaml`、四个业务应用 Dockerfile 和 nginx 同源代理。环境变量放在根目录 `.env`（勿提交），设置 POSTGRES_PASSWORD（URL 安全字符）、HTTPS ADMIN_ORIGIN、BOOTSTRAP_ADMIN_PASSWORD，然后 `docker compose up -d --build`。管理端绑定本机 4180，由已有 HTTPS 反向代理转发；必须通过配置的 HTTPS 域名访问，生产 Cookie 为 Secure。数据库与 API 不发布宿主端口。当前机器没有 Docker，镜像构建和外部 PostgreSQL 部署尚未实测。
 
-启动时事务按序应用 `migrations/001_initial.sql` 至 `008_course_assets.sql`；外部 PostgreSQL 用 advisory lock 串行迁移和首次初始化。后续升级需新增版本化迁移，不能改写已部署的迁移文件。当前没有自动回滚迁移。
+启动时事务按序应用 `migrations/001_initial.sql` 至 `012_perf_indexes.sql`；外部 PostgreSQL 用 advisory lock 串行迁移和首次初始化。后续升级需新增版本化迁移，不能改写已部署的迁移文件。当前没有自动回滚迁移，回滚方式为恢复备份。
+
+语音资产默认写在 `knowledge-data` 卷的 `objects/`；需要 S3 兼容存储时运行 `docker compose --profile storage up -d` 启动 `minio`，并把 `S3_ENDPOINT`、`S3_REGION`、`S3_BUCKET`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY` 一并写入根目录 `.env`（五项齐备才启用，缺一项启动即报错，不会静默回落到本地目录）。
 
 本地备份：正常停止后端，使用带SHA-256清单与隔离恢复审计的工具，见 [LOCAL_BACKUP.md](LOCAL_BACKUP.md)。本地服务与工具使用排他数据锁；恢复只写新目录，不覆盖现有数据。PGlite 与外部 PostgreSQL 之间没有自动转换工具，不可直接复制数据目录切换。
 
-生产备份：使用 pg_dump 备份数据库，同时备份 knowledge-data 文件卷；恢复使用 pg_restore/psql 和对应文件卷，先在隔离环境验证。上线前配置定时备份、保留策略、监控与日志收集。不要删除 volumes，否则数据库和文件均会丢失。
+生产备份：`pnpm --filter ola-training-backend data:pg backup <包路径> --recipient=age:<公钥>` 生成加密包（`pg_dump` 转储 + files/assets/objects 清单 + 迁移版本与行数），`verify`/`unpack`/`restore` 三个子命令逐项校验；命令、判据与演练记录模板见 [RESTORE_DRILL.md](RESTORE_DRILL.md)。`age` 或 `gpg` 缺失时拒绝生成明文备份。上线前配置定时备份、保留策略、监控与日志收集。不要删除 volumes，否则数据库和文件均会丢失。
 
 ## 验证
 
@@ -105,7 +115,6 @@ pnpm --filter ola-training-backend test
 ```
 
 测试使用临时磁盘 PGlite，覆盖登录/CSRF、角色和企业隔离、版本及顺序任务、考试评分/超时、训练人工评价、文件上传下载、并发冲突、会话撤销、桥接签名/幂等和关闭重开持久化。构建和测试不会调用外部模型。
-
 
 ## 答卷并发与页面身份上下文
 
@@ -117,7 +126,6 @@ PC/H5共用答案队列，冲突后锁定编辑/提交，用户主动加载服�
 
 升级时应同时部署业务API和PC/H5前端，并提示旧答题页刷新；旧客户端缺少revision的保存请求会被拒绝。迁移为新增列，不删除历史答案或成绩。
 
-
 ## 知识范围与解析恢复
 
 管理端文件详情提供解析/重试/正文预览和范围设置。`PUT knowledge/:id/audience` 的请求为范围字段加 `expectedAudience`（打开编辑时读取的原范围）；原范围已变化则409拒绝覆盖。SDK同时发送企业If-Match修订。归档资料须先恢复才能修改范围。
@@ -125,7 +133,6 @@ PC/H5共用答案队列，冲突后锁定编辑/提交，用户主动加载服�
 学员下载 `/api/learn/knowledge/:id/download`：带courseId/version时核对该课程版本的授权和文件引用；不带时核对知识自身范围或其他有权访问的课程引用，归档资料不能直接下载。返回no-store及attachment。历史助手引用每次读取重新过滤权限。
 
 资料解析使用3分钟租约。进程中断后的过期租约映射为可重试，不会永久阻塞页面。当前解析是同步请求，重启中断后由管理员明确重试；扫描件仍需OCR，不伪造正文。
-
 
 ## 课程素材与发布引用
 
@@ -135,7 +142,6 @@ PC/H5共用答案队列，冲突后锁定编辑/提交，用户主动加载服�
 
 备份必须同时保留数据库和整个数据目录（包含knowledge与assets）；生产文件卷也包括素材，不可仅备份数据库。原文件暂不提供删除，避免破坏历史任务的冻结版本。签名校验和Range测试不等于真实浏览器视频/原生WebView兼容性通过；当前浏览器实际验证WebP和WAV。
 
-
 ## 任务学习明细导出
 
 `GET /api/tenants/:tenantId/reports/tasks/:id/export` 返回带UTF-8 BOM的CSV、attachment和private/no-store。需要企业管理员或部门管理员；后者只导出本部门接收成员。与分页报告共用查询与冻结课程版本口径，在repeatable-read只读事务里取一致快照。导出取全部可见成员，不使用页面offset；单任务最多1万可见成员、10万明细行，超出明确413，不静默截断。
@@ -144,13 +150,11 @@ PC/H5共用答案队列，冲突后锁定编辑/提交，用户主动加载服�
 
 管理端报告页原按钮改称“导出任务汇总”；成员明细区新增“导出任务学习明细”。导出失败在当前页显示可重试错误，导出过程中禁用重复点击和任务切换。
 
-
 ## 结束训练时保存当前表达
 
 `POST /api/learn/training/:id/finish` 保持原空请求兼容，新增可选 `{draft:{id,text}}`。服务端在同一事务锁定该成员的训练记录，核对课程授权、插入当前表达，再转pending_review。表达id为客户端稳定UUID；相同id和正文的重复结束返回当前状态，不重复插入，已经人工评价的记录也不被改回待评。相同id改正文、结束后新增表达返回409。保存失败时整个事务回滚，不会提前结束训练。
 
 PC/H5结束按钮会携带输入框当前表达；PC保留所选角色前缀。保存或结束期间输入框禁用，避免迟到响应清除新输入。评价仍由管理员确认，不自动生成分数或AI对话。
-
 
 ## 已创建考试/训练记录的冻结版本
 
@@ -159,7 +163,6 @@ PC/H5结束按钮会携带输入框当前表达；PC保留所选角色前缀。�
 该保留不开放任意旧版本课程：直接打开旧课程正文、新开旧版本训练或考试仍走原发布/任务规则。当前课程可见范围每次重新检查，撤权后原记录也拒绝；非本人/跨企业、当前前置课程锁定不会绕过，已归档且无有效任务的记录不因这条保留规则重新开放。
 
 测试覆盖新版训练发布后原训练继续发送/结束、旧元数据及评分保留；自主考试原答卷继续保存/提交、答卷不泄露标准答案、他人拒绝及撤权。生产与真实App仍待独立验收。
-
 
 ## 管理端题库与考试发布
 

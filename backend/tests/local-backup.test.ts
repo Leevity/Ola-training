@@ -13,6 +13,7 @@ import {
 import { acquireDataLock } from "../src/data-lock.ts";
 import { openDatabase } from "../src/db.ts";
 import { initialize } from "../src/bootstrap.ts";
+import { seedDatabase as seedFixture } from "./fixtures/seed.ts";
 test("本地备份拒绝运行中目录、恢复保留业务记录和原件、篡改文件拒绝恢复", async () => {
   const root = await mkdtemp(join(tmpdir(), "ola-backup-test-")),
     data = join(root, "data"),
@@ -36,8 +37,7 @@ test("本地备份拒绝运行中目录、恢复保留业务记录和原件、�
         adminEmail: "backup@test.local",
         adminPassword: "Backup-Test-Only!2026",
         sessionHours: 12,
-        seedDemo: true,
-      });
+      }, { seed: seedFixture });
       const bytes = Buffer.from("资料与素材的真实字节");
       const digest = createHash("sha256").update(bytes).digest("hex");
       for (const folder of ["files", "assets"]) {
@@ -87,7 +87,8 @@ test("本地备份拒绝运行中目录、恢复保留业务记录和原件、�
       "1".repeat(64),
     );
     const audit = await auditRestoredData(restored);
-    assert.deepEqual(audit.migrations, [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.ok(audit.migrations.length >= 9);
+    assert.ok(audit.migrations.every((v, i) => v === i + 1));
     assert.equal(audit.checkedFiles, 2);
     assert.equal(audit.counts.course_assets, 1);
     assert.ok(audit.counts.tasks > 0);

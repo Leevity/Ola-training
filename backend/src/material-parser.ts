@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Database } from './db.ts';
 import type { Config } from './config.ts';
 import { id } from './schemas.ts';
-import { requireContent, requireTenant } from './auth.ts';
+import { requireContent, requireTenant, type Actor } from './auth.ts';
 import { bad, conflict, missing } from './errors.ts';
 import { getKnowledge, mapKnowledge, mutate } from './store.ts';
 
@@ -73,20 +73,25 @@ export async function extractMaterial(name:string,buffer:Buffer):Promise<Unit[]>
 }
 export async function registerMaterialParser(app:FastifyInstance,db:Database,config:Config){
  app.post('/api/tenants/:tenantId/knowledge/:id/parse',async req=>{
-  const a=requireTenant(req);requireContent(a);const knowledgeId=id.parse((req.params as any).id),token=randomUUID();
-  const claimed=await mutate(db,a,undefined,'解析知识文件',knowledgeId,async tx=>{
-   const row=await getKnowledge(tx,a.tenantId,knowledgeId);if(row.status==='archived')throw bad('请先恢复归档资料');
-   const result=await tx.query("UPDATE knowledge SET parse_token=$1,parse_started_at=now(),parse_error=NULL WHERE tenant_id=$2 AND id=$3 AND (parse_token IS NULL OR parse_started_at<now()-interval '3 minutes') RETURNING *",[token,a.tenantId,knowledgeId]);
+  const a=requireTenant(req);requireContent(a);return parseKnowledge(db,config,a,a.tenantId,id.parse((req.params as any).id));
+ });
+}
+
+/** 解析入口：租户端与组织端共用，只按 `tenantId` 读写，权限由调用方先行校验。 */
+export async function parseKnowledge(db:Database,config:Config,a:Actor,tenantId:string,knowledgeId:string){
+  const token=randomUUID();
+  const claimed=await mutate(db,{...a,tenantId},undefined,'解析知识文件',knowledgeId,async tx=>{
+   const row=await getKnowledge(tx,tenantId,knowledgeId);if(row.status==='archived')throw bad('请先恢复归档资料');
+   const result=await tx.query("UPDATE knowledge SET parse_token=$1,parse_started_at=now(),parse_error=NULL WHERE tenant_id=$2 AND id=$3 AND (parse_token IS NULL OR parse_started_at<now()-interval '3 minutes') RETURNING *",[token,tenantId,knowledgeId]);
    if(!result.rows.length)throw conflict('资料正在解析，请稍后刷新');return result.rows[0];
   });
   try{
    const buffer=claimed.file_key?await readFile(join(config.dataDir,'files',claimed.file_key)):Buffer.from(claimed.text_content||'');
    const units=await extractMaterial(claimed.name,buffer);const text=units.map(u=>`[第${u.page}页]\n${u.text}`).join('\n\n');
-   const result=await db.query("UPDATE knowledge SET text_content=$1,parse_units=$2,parse_token=NULL,parse_error=NULL,status='ready',updated_at=now() WHERE tenant_id=$3 AND id=$4 AND parse_token=$5 AND status<>'archived' RETURNING *",[text,JSON.stringify(units),a.tenantId,knowledgeId,token]);
+   const result=await db.query("UPDATE knowledge SET text_content=$1,parse_units=$2,parse_token=NULL,parse_error=NULL,status='ready',updated_at=now() WHERE tenant_id=$3 AND id=$4 AND parse_token=$5 AND status<>'archived' RETURNING *",[text,JSON.stringify(units),tenantId,knowledgeId,token]);
    if(!result.rows.length)throw missing();return mapKnowledge(result.rows[0]);
   }catch(e){
    const message=e instanceof Error&&/^(Office|PDF|文档|未提取|不支持)/.test(e.message)?e.message:'资料解析失败，请检查文件是否损坏或加密';
-   await db.query('UPDATE knowledge SET parse_token=NULL,parse_error=$1 WHERE tenant_id=$2 AND id=$3 AND parse_token=$4',[message,a.tenantId,knowledgeId,token]);throw bad(message);
+   await db.query('UPDATE knowledge SET parse_token=NULL,parse_error=$1 WHERE tenant_id=$2 AND id=$3 AND parse_token=$4',[message,tenantId,knowledgeId,token]);throw bad(message);
   }
- });
 }

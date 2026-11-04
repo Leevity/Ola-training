@@ -5,10 +5,10 @@ import type {FastifyInstance} from 'fastify';
 import type {Database,Queryable} from './db.ts';
 import type {Config} from './config.ts';
 import {requireTenant,requireContent} from './auth.ts';
-import {id} from './schemas.ts';
-import {bad,conflict,missing,HttpError} from './errors.ts';
+import {pathId} from './schemas.ts';
+import {bad,conflict,missing,HttpError,statusOf} from './errors.ts';
 import {getCourse,mutate} from './store.ts';
-import {accessible} from './learning.ts';
+import {accessible} from './learning/index.ts';
 import {courseAssetIds,normalizeAssetDocument} from '../../shared/course-assets.ts';
 
 export function mediaType(name:string,bytes:Buffer){
@@ -33,9 +33,9 @@ export async function validateCourseAssets(tx:Queryable,tenantId:string,courseId
 const mapAsset=(row:any)=>({id:row.id,name:row.name,mime:row.mime,ext:row.ext,size:row.size,src:`/api/admin/course-assets/${row.id}`});
 export async function registerCourseAssets(app:FastifyInstance,db:Database,config:Config){
  const base='/api/tenants/:tenantId/courses/:id/assets';
- app.get(base,async req=>{const actor=requireTenant(req);requireContent(actor);const courseId=id.parse((req.params as any).id);await getCourse(db,actor.tenantId,courseId);return {items:(await db.query('SELECT * FROM course_assets WHERE tenant_id=$1 AND course_id=$2 ORDER BY created_at DESC,id',[actor.tenantId,courseId])).rows.map(mapAsset)};});
+ app.get(base,async req=>{const actor=requireTenant(req);requireContent(actor);const courseId=pathId(req.params);await getCourse(db,actor.tenantId,courseId);return {items:(await db.query('SELECT * FROM course_assets WHERE tenant_id=$1 AND course_id=$2 ORDER BY created_at DESC,id',[actor.tenantId,courseId])).rows.map(mapAsset)};});
  app.post(base,async req=>{
-  const actor=requireTenant(req);requireContent(actor);const courseId=id.parse((req.params as any).id);const course=await getCourse(db,actor.tenantId,courseId);if(course.status==='archived')throw bad('请先恢复课程');
+  const actor=requireTenant(req);requireContent(actor);const courseId=pathId(req.params);const course=await getCourse(db,actor.tenantId,courseId);if(course.status==='archived')throw bad('请先恢复课程');
   const file=await req.file();if(!file)throw bad('请选择素材文件');const bytes=await file.toBuffer();const name=file.filename.split(/[\\/]/).pop()!.replace(/[\x00-\x1f\x7f]/g,'_').slice(0,200);const type=mediaType(name,bytes);
   const assetId=randomUUID(),key=`${actor.tenantId}/${assetId}`,path=join(config.dataDir,'assets',key);await mkdir(join(config.dataDir,'assets',actor.tenantId),{recursive:true});await writeFile(path,bytes,{flag:'wx'});
   try{return await mutate(db,actor,req.headers['if-match'],'上传课程素材',name,async tx=>{const current=await getCourse(tx,actor.tenantId,courseId);if(current.status==='archived')throw conflict('课程已归档');const row=(await tx.query('INSERT INTO course_assets(id,tenant_id,course_id,name,mime,ext,size,file_key,sha256) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',[assetId,actor.tenantId,courseId,name,type.mime,type.ext,bytes.length,key,createHash('sha256').update(bytes).digest('hex')])).rows[0];return mapAsset(row);});}
@@ -43,10 +43,10 @@ export async function registerCourseAssets(app:FastifyInstance,db:Database,confi
  });
  for(const client of ['admin','learn'])app.get(`/api/${client}/course-assets/:id`,async(req,reply)=>{
   const actor=req.actor!;if(client==='admin')requireContent(actor);
-  const asset=(await db.query('SELECT * FROM course_assets WHERE tenant_id=$1 AND id=$2',[actor.tenantId,id.parse((req.params as any).id)])).rows[0];if(!asset)throw missing();
+  const asset=(await db.query('SELECT * FROM course_assets WHERE tenant_id=$1 AND id=$2',[actor.tenantId,pathId(req.params)])).rows[0];if(!asset)throw missing();
   if(client==='learn'){
    const refs=(await db.query('SELECT course_id,course_version FROM course_asset_refs WHERE tenant_id=$1 AND asset_id=$2 ORDER BY course_version DESC',[actor.tenantId,asset.id])).rows;let allowed=false;
-   for(const ref of refs){try{await accessible(db,actor,ref.course_id,ref.course_version);allowed=true;break;}catch(e){if(![403,404].includes((e as any).status))throw e;}}
+   for(const ref of refs){try{await accessible(db,actor,ref.course_id,ref.course_version);allowed=true;break;}catch(e){if(![403,404].includes(statusOf(e)))throw e;}}
    if(!allowed)throw missing();
   }
   let bytes:Buffer;try{bytes=await readFile(join(config.dataDir,'assets',asset.file_key));}catch{throw new HttpError(503,'ASSET_UNAVAILABLE','素材文件暂不可用，请联系管理员');}

@@ -7,8 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { openDatabase, type Database } from '../src/db.ts';
+import type { Database } from '../src/db.ts';
+import { testDatabase, type TestDatabase } from './support/database.ts';
 import { initialize } from '../src/bootstrap.ts';
+import { seedDatabase as seedFixture } from './fixtures/seed.ts';
 import { buildApp } from '../src/app.ts';
 import type { Config } from '../src/config.ts';
 import { signBridge } from '../src/integration.ts';
@@ -18,13 +20,13 @@ import { extractMaterial } from '../src/material-parser.ts';
 import JSZip from 'jszip';
 import { olaTrainingAuthentication } from '../../OpenMAIC/lib/server/identity/host/ola-training.ts';
 const password='Test-Only!Backend-2026';
-let rootDir:string,db:Database,app:Awaited<ReturnType<typeof buildApp>>,config:Config;
+let rootDir:string,db:Database,app:Awaited<ReturnType<typeof buildApp>>,config:Config,store:TestDatabase;
 type Client={cookie:string;csrf:string;tenant:string};let root:Client,adminB:Client,learner:Client,author:Client;let learnerId:string,courseId:string,taskId:string,fileId:string;
 async function login(email:string,pass=password,remoteAddress='127.0.0.2'):Promise<Client>{const res=await app.inject({method:'POST',url:'/api/auth/login',payload:{email,password:pass},remoteAddress});assert.equal(res.statusCode,200,res.body);return {cookie:String(res.headers['set-cookie']).split(';')[0],csrf:res.json().csrf,tenant:'fujian'};}
 async function request(c:Client,method:'GET'|'POST'|'PUT',url:string,payload?:unknown,extra:Record<string,string>={}){return app.inject({method,url,payload:payload as any,headers:{cookie:c.cookie,'x-csrf-token':c.csrf,...extra}});}
 async function provision(email:string,role:string,tenant='fujian'){if(root.tenant!==tenant){const s=await request(root,'POST','/api/auth/switch-tenant',{tenantId:tenant});assert.equal(s.statusCode,200);root.tenant=tenant;}const department=tenant==='fujian'?'市场部':'产品部';const m=await request(root,'POST',`/api/tenants/${tenant}/members`,{name:email.split('@')[0],employeeNo:randomUUID(),department,role,active:true});assert.equal(m.statusCode,200,m.body);const memberId=m.json().id;const p=await request(root,'POST',`/api/tenants/${tenant}/members/${memberId}/account`,{email,password});assert.equal(p.statusCode,200,p.body);const c=await login(email);c.tenant=tenant;return {client:c,id:memberId};}
-before(async()=>{rootDir=await mkdtemp(join(tmpdir(),'ola-api-test-'));config={production:false,host:'127.0.0.1',port:4190,origin:'http://127.0.0.1:4180',allowedOrigins:['http://100.64.0.6:4173','http://100.64.0.6:4180','http://100.64.0.6:4181'],dataDir:rootDir,adminEmail:'root@test.local',adminPassword:password,sessionHours:12,seedDemo:true};db=await openDatabase(undefined,join(rootDir,'postgres'));await initialize(db,config);app=await buildApp(db,config);root=await login(config.adminEmail);const l=await provision('learner@test.local','学员');learner=l.client;learnerId=l.id;author=(await provision('author@test.local','内容作者')).client;adminB=(await provision('tenant-b@test.local','企业管理员','haichuan')).client;await request(root,'POST','/api/auth/switch-tenant',{tenantId:'fujian'});root.tenant='fujian';});
-after(async()=>{await app.close();await db.close();await rm(rootDir,{recursive:true,force:true});});
+before(async()=>{rootDir=await mkdtemp(join(tmpdir(),'ola-api-test-'));config={production:false,host:'127.0.0.1',port:4190,origin:'http://127.0.0.1:4180',allowedOrigins:['http://100.64.0.6:4173','http://100.64.0.6:4180','http://100.64.0.6:4181'],dataDir:rootDir,adminEmail:'root@test.local',adminPassword:password,sessionHours:12};store=await testDatabase(rootDir);db=await store.open();await initialize(db,config,{seed:seedFixture});app=await buildApp(db,config);root=await login(config.adminEmail);const l=await provision('learner@test.local','学员');learner=l.client;learnerId=l.id;author=(await provision('author@test.local','内容作者')).client;adminB=(await provision('tenant-b@test.local','企业管理员','haichuan')).client;await request(root,'POST','/api/auth/switch-tenant',{tenantId:'fujian'});root.tenant='fujian';});
+after(async()=>{await app.close();await db.close();await store.dispose();await rm(rootDir,{recursive:true,force:true});});
 
 test('模型配置按企业隔离、密钥加密与保留、真实传输适配器及安全错误',async()=>{
  const endpoint='/api/tenants/fujian/ai/provider';
@@ -168,8 +170,8 @@ test('考试题目不泄露答案，服务端评分与提交幂等、过期作�
  const report=await request(root,'GET',`/api/tenants/fujian/reports/tasks/${taskId}`);assert.equal(report.statusCode,200,report.body);assert.equal(report.json().completed,1);assert.equal(report.json().items[0].completedCourses,2);assert.equal(report.json().items[0].stages[0].version,1);assert.equal(report.json().items[0].stages[1].score,100);assert.equal(report.json().items[0].stages[0].completedLessons,1);
  assert.equal((await request(learner,'GET',`/api/tenants/fujian/reports/tasks/${taskId}`)).statusCode,403);
  assert.equal((await request(adminB,'GET',`/api/tenants/haichuan/reports/tasks/${taskId}`)).statusCode,404);
- assert.equal((await request(adminB,'GET',`/api/learn/attempts/${value.id}`)).statusCode,404);
  const second=(await request(learner,'POST','/api/learn/exams/fujian-c3/attempts',{version:1})).json();await db.query("UPDATE exam_attempts SET expires_at=now()-interval '1 minute' WHERE id=$1",[second.id]);assert.equal((await request(learner,'PUT',`/api/learn/attempts/${second.id}/answers`,{answers,revision:0})).statusCode,409);const expired=await request(learner,'POST',`/api/learn/attempts/${second.id}/submit`,{answers});assert.equal(expired.json().score,0);
+ assert.equal((await request(adminB,'GET',`/api/learn/attempts/${value.id}`)).statusCode,404);
 });
 test('训练过程真实保存，结束待评价而非伪造AI得分',async()=>{
  const created=await request(learner,'POST','/api/learn/training',{courseId:'fujian-c2',version:1});assert.equal(created.statusCode,200,created.body);const sessionId=created.json().id;const message={id:randomUUID(),text:'请问您的使用场景和预算是多少？'};
@@ -382,7 +384,7 @@ test('暂停的制课任务允许修改未生成场景，并保护已生成内�
  assert.equal(retained.outlines[1].type,'slide');assert.equal(retained.pendingContent,undefined);assert.equal(retained.scenes.length,1);
  const blocked=await request(root,'PUT',path+'/outline',{revision:saved.json().revision,outlines:changed.map((outline:any,index:number)=>index===0?{...outline,title:'不得修改已完成场景'}:outline)});assert.equal(blocked.statusCode,409);
  const gated=await request(root,'PUT',path+'/outline',{revision:saved.json().revision,outlines:changed.map((outline:any,index:number)=>index===1?{...outline,type:'interactive',widgetType:'procedural-skill',widgetOutline:{concept:'流程'}}:outline)});assert.equal(gated.statusCode,200,gated.body);
- const retry=await request(root,'POST',path+'/commands',{commandId:randomUUID(),revision:gated.json().revision,action:'retry'});assert.equal(retry.statusCode,400);assert.match(retry.body,/尚未开放/);assert.equal((await request(root,'GET',path)).json().state,'paused');
+ const retry=await request(root,'POST',path+'/commands',{commandId:randomUUID(),revision:gated.json().revision,action:'retry'});assert.equal(retry.statusCode,400);assert.match(retry.body,/不支持该互动形式/);assert.equal((await request(root,'GET',path)).json().state,'paused');
  const incomplete=await request(root,'PUT',path+'/outline',{revision:gated.json().revision,outlines:changed.map((outline:any,index:number)=>index===1?{...outline,type:'interactive',widgetType:'simulation'}:outline)});assert.equal(incomplete.statusCode,200,incomplete.body);
  const missingConfig=await request(root,'POST',path+'/commands',{commandId:randomUUID(),revision:incomplete.json().revision,action:'retry'});assert.equal(missingConfig.statusCode,400);assert.match(missingConfig.body,/互动配置缺失/);
 });
@@ -391,7 +393,7 @@ test('制课步骤重启后过期租约转暂停，保留内容检查点并允�
  const source=(await db.query("SELECT * FROM authoring_jobs WHERE state='applied' ORDER BY created_at DESC LIMIT 1")).rows[0];assert.ok(source);
  const jid=randomUUID(),checkpoint={outlines:[{id:'restart-scene',type:'slide',title:'重启恢复',description:'恢复检查点',keyPoints:['保留课件'],order:1}],scenes:[],pendingContent:{outlineId:'restart-scene',content:{elements:[],background:{type:'solid',color:'#ffffff'}}}};
  await db.query("INSERT INTO authoring_jobs(id,tenant_id,course_id,actor_id,request_key,input_hash,input,state,revision,checkpoint,lease_token,lease_until) VALUES($1,$2,$3,$4,$5,$6,$7,'running_scenes',7,$8,'expired-worker',now()-interval '1 minute')",[jid,source.tenant_id,source.course_id,source.actor_id,randomUUID(),source.input_hash,JSON.stringify(source.input),JSON.stringify(checkpoint)]);
- await app.close();await db.close();db=await openDatabase(undefined,join(rootDir,'postgres'));await initialize(db,config);app=await buildApp(db,config);
+ await app.close();await db.close();db=await store.open();await initialize(db,config,{seed:seedFixture});app=await buildApp(db,config);
  let detail:any;for(let i=0;i<40;i++){detail=(await request(root,'GET',`/api/tenants/fujian/authoring/jobs/${jid}`)).json();if(detail.state==='paused')break;await new Promise(resolve=>setTimeout(resolve,100));}
  assert.equal(detail.state,'paused');assert.equal(detail.revision,8);assert.equal(detail.completedScenes,0);assert.match(detail.error,/执行中断/);
  const retained=(await db.query('SELECT checkpoint,lease_token,lease_until FROM authoring_jobs WHERE id=$1',[jid])).rows[0];assert.deepEqual(retained.checkpoint.pendingContent,checkpoint.pendingContent);assert.equal(retained.lease_token,null);assert.equal(retained.lease_until,null);
@@ -523,7 +525,7 @@ test('自主考试原答卷跨版本继续保存提交，历史访问仍受当�
 });
 
 test('关闭服务并重开落盘PostgreSQL后，数据和完整历史版本仍存在',async()=>{
- await app.close();await db.close();db=await openDatabase(undefined,join(rootDir,'postgres'));await initialize(db,config);app=await buildApp(db,config);root=await login(config.adminEmail);const course=await request(root,'GET',`/api/tenants/fujian/courses/${courseId}`);assert.equal(course.statusCode,200);assert.equal(course.json().title,'课程修订');const versions=(await request(root,'GET',`/api/tenants/fujian/courses/${courseId}/versions`)).json();assert.equal(versions.items[0].content.lessons[0].content,'原始课程正文');assert.equal((await request(root,'GET',`/api/tenants/fujian/knowledge/${fileId}/download`)).body,'# 测试知识\n服务正文');
+ await app.close();await db.close();db=await store.open();await initialize(db,config,{seed:seedFixture});app=await buildApp(db,config);root=await login(config.adminEmail);const course=await request(root,'GET',`/api/tenants/fujian/courses/${courseId}`);assert.equal(course.statusCode,200);assert.equal(course.json().title,'课程修订');const versions=(await request(root,'GET',`/api/tenants/fujian/courses/${courseId}/versions`)).json();assert.equal(versions.items[0].content.lessons[0].content,'原始课程正文');assert.equal((await request(root,'GET',`/api/tenants/fujian/knowledge/${fileId}/download`)).body,'# 测试知识\n服务正文');
 });
 
 
