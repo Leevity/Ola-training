@@ -1,5 +1,15 @@
 # 更新记录
 
+## 2026-11-04（第三批）— 限流两层化：全局纯 IP 桶 + 认证后账号额度
+
+- **关闭账号额度的伪造绕过**：`limitKey()` 之前对有会话的请求按令牌 sha256 派生桶，但 `onRequest` 阶段无法确认令牌是否对应有效会话——自带一枚合法格式的随机 Cookie 就能换到一个全新桶，等于账号额度可以凭空刷新。现在 `backend/src/limit-key.ts` 只返回 `i:<req.ip>`，把「按身份记账」这一步搬到认证之后。
+- **新增账号额度层**：`backend/src/account-quota.ts` 在 `authenticate()` 之后按已验证的 `req.actor.accountId` 计数（进程内固定 1 分钟窗口，5 分钟触发一次过期桶清扫）。超限抛 `429 ACCOUNT_RATE_LIMITED` 并带 `retry-after`，成功响应带 `x-rate-limit-remaining`；匿名请求不进这一层，没有可信身份就没有账本。`backend/src/auth.ts` 的 preHandler 因此改为 `(req, reply)`，紧跟在 `req.actor = await authenticate(...)` 之后调用闸门。
+- **可调阈值与部署可见性**：`Config` 增加 `globalRateLimitMax`（`GLOBAL_RATE_LIMIT_MAX`，默认 1200，范围 10..100000）与 `accountRateLimitMax`（`ACCOUNT_RATE_LIMIT_MAX`，默认 600，`0` 关闭该层，范围 0..100000），非法值启动即报错。两个字段在类型上保持可选，因为 `backend/tsconfig.json` 把 `tests/` 也纳入检查、十余个测试自行构造 Config 字面量。IP 阈值从 600 放宽到 1200 的代价是明确写下来的：同一 NAT 出口的合法用户共享一个 IP 桶，而单账号仍受账号层约束。`/api/health` 增回 `limits:{ipPerMinute,accountPerMinute}`，部署时一眼能看出配额有没有配错；`compose.yaml` 与 `backend/.env.example` 同步提供这两个变量。
+- **429 响应语义修正**：`@fastify/rate-limit` 超限抛的是只带 `statusCode` 的裸 `Error`，此前落进通用 4xx 分支会被写成 `INVALID_REQUEST`／「请求格式不正确」，丢掉「稍后再试」的语义。`app.ts` 错误处理新增 429 分支，返回 `RATE_LIMITED`。
+- **测试口径同步**：`tests/rate-limit-key.test.ts` 重写为「一律按真实 IP 派生」，并用 40 次伪造令牌断言只得到一个桶（回归旧绕过路径）；新增 `tests/account-quota.test.ts` 覆盖窗口扣减、过窗恢复、账号隔离、`max<=0` 不写账本、过期桶清扫，以及集成层面的 `429 + retry-after + 剩余量递减`、A 撞限不影响 B、匿名请求不记账、伪造 Cookie 得到 401 且不消耗任何账号额度。`tests/ops.test.ts` 原来标题写着「登录限流按账号记账」，实测断言的却是不同 IP 各自可用——改为如实断言登录路由按 IP 记账（换 IP 即换桶，同一 IP 撞满 10/min 才 429）。`sessionTokenCandidate()` / `isSessionToken()` 的注释与实现保留，但明确标注现在只服务认证。
+- **文档**：`backend/README.md` 的「限流键」一节改写为「限流与账号额度」，删掉已不成立的残留风险描述，写清两层职责、`TRUST_PROXY` 与 NAT 共享桶的取舍、以及多实例下「实际上限＝实例数 × 配额」的边界；`IMPLEMENTATION_STATUS.md` 未完成边界第 6 项由「可被绕开」改为「跨实例精确配额」；`PROJECT_ANALYSIS.md` 风险条目同步。
+- 验证：`pnpm --filter ola-training-backend test` **112 项全绿**（原 104：新增 `account-quota.test.ts` 9 例，`rate-limit-key.test.ts` 由 6 例重写为 5 例）；根 `pnpm test` 全链 250 项全绿（后端 112、管理端 19、PC 学员端 11、共享课堂 25、H5 36、管理端 UI 25、PC 学员端 UI 22），`pnpm run lint`、`pnpm --filter ola-training-backend build`（`tsc --noEmit` + esbuild）、`node scripts/check-format.mjs origin/main`（150 检查／77 存量跳过）均退出码 0。两层限流的并发实测（k6）仍待部署机执行。
+
 ## 2026-11-04 — 仓库卫生、首启组织链路与限流键修正
 
 - 版本库卫生：`.gitignore` 只忽略 `**/data/`，实测 `git add -n backend/data-acceptance` 会把 29MB 的 PGlite 数据页（含账号与密码哈希）连同误建的 `backend/backend/data-acceptance /`（路径带空格）一起提交。新增 `**/data-acceptance/`、`**/persist/`、`backend/backend/`、`.plan/`、`tmp-*.txt`、`.trash-local-junk/` 六条规则；数据库目录本身**保留不动**，只是不再进版本库，是否清理由使用方决定。

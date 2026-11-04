@@ -15,7 +15,7 @@
 | 学习       | PC 与 H5 共用后端；课堂运行记录、进度幂等、考试服务端评分与并发修订、训练记录与人工评价、语音对练（录音 → 转写 → AI 回复 → 语音合成 → 初评）                                                                                                           | 后端学习与语音用例；两端 UI 测试                                                                          |
 | 内容权限   | 课程、文件、助手引用、历史版本统一按当前范围授权，撤权即时生效                                                                                                                                                                                         | 后端 ACL 用例                                                                                             |
 | 体积与护栏 | 根 `pnpm verify`（lint → 格式 → 构建 → 测试）、CI、eslint 与 prettier 配置；产物语言包与死资源已清理                                                                                                                                                   | `.github/workflows/verify.yml`；`docs/REFACTOR_PLAN.md` 度量表                                            |
-| 安全与运维 | 反向代理真实 IP 与按会话记账的分层限流、CSP（默认 Report-Only，`CSP_ENFORCE=1` 转强制）、互动组件短时 token 独立 CSP、三端 nginx gzip/超时/缓存头、`/api/ready`、`/api/metrics`、增强 `/api/health`、语音月度配额、加密备份包 `data:pg` 与恢复演练文档 | `backend/tests/ops.test.ts`、`backend/tests/pg-backup.test.ts`；`backend/RESTORE_DRILL.md`                |
+| 安全与运维 | 反向代理真实 IP、全局纯 IP 桶与认证后账号额度的两层限流、CSP（默认 Report-Only，`CSP_ENFORCE=1` 转强制）、互动组件短时 token 独立 CSP、三端 nginx gzip/超时/缓存头、`/api/ready`、`/api/metrics`、增强 `/api/health`（含两层配额）、语音月度配额、加密备份包 `data:pg` 与恢复演练文档 | `backend/tests/{ops,account-quota,rate-limit-key,pg-backup}.test.ts`；`backend/RESTORE_DRILL.md`                |
 | 性能与数据 | 迁移 012 九个复合索引；`/api/bootstrap` 只下发 `textLength`、正文按需读取；管理端与学员端列表、助手会话、课程评价、操作记录全部服务端分页（`limit/offset` + `total`）；完成判定与任务完成标记改为批量集合查询；助手检索走 `pg_trgm` 表达式索引 | `backend/tests/perf.test.ts` |
 | 前端健壮性 | 三端渲染异常兜底与匿名上报、离线提示与写操作禁用（入口按钮 + 传输层双保险）、H5 PWA 外壳缓存（API 永不缓存）、管理端统一加载/失败态、录音与移动端可访问性 | `packages/classroom-ui/test/resilience.test.mjs`、`admin/ui-tests/states.test.mjs`、`backend/tests/ops.test.ts` |
 
@@ -28,13 +28,13 @@
 3. **生产部署**：备份脚本、恢复演练流程与监控接口已实现并有夹具测试；本轮已记录部署执行清单，但本机无 Docker daemon、外部 PostgreSQL、HTTPS 与 MinIO，`compose.yaml`/Dockerfile、`pg_dump`/`age` 真实联调、季度恢复演练和 PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` 仍待部署机签字，见 `docs/P6_DEPLOYMENT_RUN.md`、`docs/EXPLAIN_ANALYZE.md`。
 4. **训练自动评分、语音对练（ASR/TTS）、实时 PBL 导师**：语音对练（录音、语音识别、语音合成、自动初评）已在 P1 落地，见 [商用改造完善计划](docs/COMMERCIAL_PLAN.md)；实时 PBL 导师仍不做。助手仅做授权原文检索。
 5. **真实验证边界**：真实云模型与真实语音供应商的输出、外部 App 宿主、真实 IdP 联调都需要部署方提供密钥/设备/测试租户后才能签字，代码与夹具已完成。
-6. **限流的账号额度可被绕开**：`onRequest` 阶段无法确认令牌是否对应有效会话，自带合法格式随机 Cookie 的请求能换到新桶。全局限流因此只挡误操作，不挡蓄意刷量；关掉它需要把全局键退回纯 IP，并在 `authenticate()` 之后按 `req.actor` 追加账号额度。详见 `backend/README.md` 的「限流键」一节。
+6. **限流的分布式配额**：限流现在是两层——全局纯 IP 桶（`GLOBAL_RATE_LIMIT_MAX`，默认 1200/分钟）与 `authenticate()` 之后按 `req.actor.accountId` 记账的账号额度（`ACCOUNT_RATE_LIMIT_MAX`，默认 600/分钟，超限 429 `ACCOUNT_RATE_LIMITED`）。原先「自备合规 Cookie 即可换新桶」的绕过路径已关闭，见 `backend/tests/{rate-limit-key,account-quota}.test.ts`。仍留下的边界：账号计数是进程内固定窗口，多实例部署实际上限为「实例数 × 配额」，需要跨实例精确配额要接共享存储（Redis 等）；同处 NAT 出口的合法用户仍共享一个 IP 桶。详见 `backend/README.md` 的「限流与账号额度」一节。
 7. **两处结构性债务**：`OpenMAIC/` 是上游全量快照（3586 个跟踪文件，占仓库 93%，298MB），实际只消费 5 个包、上游改动仅 3 处 `[OLA PATCH]`；管理端处于新旧双轨（`admin/src/App.tsx` 的旧工作台与 `admin/src/prototype/pages/*` 的新组织工作台并存，三端各有一份 `auth-gates.tsx`）。两者都不影响当前功能，影响交付体积与后续演进，需要单独立项。
 8. **e2e 自动播种**：5 个 Playwright 场景依赖一个已存在的管理员账号，且学员链路要从 `backend/data/outbox` 读邀请邮件；演示数据删除后，干净 checkout 不再满足该前提，所以 `verify.yml` 的 `e2e` job 只按 `e2e` 标签触发。要让它在 CI 常驻，需要新增全局 setup（用 `BOOTSTRAP_ADMIN_*` 起后端、建管理员与学员）并配 CI 环境变量，见 [端到端验收说明](docs/E2E.md)。
 
 ## 验证基线
 
 - `pnpm verify` 串联 lint、格式检查、`build:maic`、三端与后端构建、全部测试。
-- 当前 `pnpm verify` 测试基线（2026-11-04 实测）：后端 104、管理端 19、PC 学员端 11、共享课堂 25、H5 36、管理端 UI 25、PC 学员端 UI 22，共 242 项；`pnpm verify`（lint → 格式 → `typecheck:e2e` → 构建 → 测试）退出码 0，`pnpm lint` 已覆盖 `e2e/`。独立 `pnpm test:e2e` 另有 5 个 Playwright 场景，前置条件由使用方决定：需要已播种的管理员账号（口令只从 `E2E_ADMIN_PASSWORD` 读取，仓库内不留）与可被写入的本地 `backend/data`（学员链路从 `backend/data/outbox` 读邀请邮件）。演示播种已删除，干净后端因此不再满足该前提；10-27 记录的「5/5」发生在播种仍在时，本轮不复现，`verify.yml` 的 `e2e` job 已改为仅 `e2e` 标签触发，见 [docs/E2E.md](docs/E2E.md)。`test:integration` 与部署机 PostgreSQL/k6 实跑不计入本地 verify 基线。
+- 当前 `pnpm verify` 测试基线（2026-11-04 实测）：后端 112、管理端 19、PC 学员端 11、共享课堂 25、H5 36、管理端 UI 25、PC 学员端 UI 22，共 250 项；`pnpm verify`（lint → 格式 → `typecheck:e2e` → 构建 → 测试）退出码 0，`pnpm lint` 已覆盖 `e2e/`。独立 `pnpm test:e2e` 另有 5 个 Playwright 场景，前置条件由使用方决定：需要已播种的管理员账号（口令只从 `E2E_ADMIN_PASSWORD` 读取，仓库内不留）与可被写入的本地 `backend/data`（学员链路从 `backend/data/outbox` 读邀请邮件）。演示播种已删除，干净后端因此不再满足该前提；10-27 记录的「5/5」发生在播种仍在时，本轮不复现，`verify.yml` 的 `e2e` job 已改为仅 `e2e` 标签触发，见 [docs/E2E.md](docs/E2E.md)。`test:integration` 与部署机 PostgreSQL/k6 实跑不计入本地 verify 基线。
 - 体积：`admin/dist` 99 文件 / 5.86 MB（JS 31 文件 / 4.50 MB），`learner/dist` 103 文件 / 6.01 MB，死资源 0。
 - 格式检查：相对 `origin/main` 的全部改动共 148 个文件受管、77 个存量文件跳过（改动前即未格式化，保留 blame）。

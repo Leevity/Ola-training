@@ -1,4 +1,4 @@
-// P3 验收：限流键按账号而非代理 IP、CSP 头与 Report-Only 开关、互动组件 token、就绪与指标接口。
+// P3 验收：限流按真实客户端 IP 记账、CSP 头与 Report-Only 开关、互动组件 token、就绪与指标接口。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -89,28 +89,25 @@ after(async () => {
   await rm(rootDir, { recursive: true, force: true });
 });
 
-test('登录限流按账号记账：同一账号不同 IP 共用额度，不同账号互不影响', async () => {
-  // 登录路由 10/min：先用 8 个不同 IP 把 learner 的账号额度打掉 8 次（每次错误密码）。
-  const email = 'ops-learner@test.local';
+test('登录限流按真实客户端 IP 记账：换 IP 即换桶，同一 IP 撞满才拒绝', async () => {
+  const attempt = (email: string, pw: string, remoteAddress: string) =>
+    app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password: pw }, remoteAddress });
+  // 登录是匿名接口，账号额度层（认证之后才生效）管不到它，这里只看 IP 桶。
   for (let i = 0; i < 8; i += 1) {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/api/auth/login',
-      payload: { email, password: 'wrong-password' },
-      remoteAddress: `10.0.0.${i + 1}`,
-    });
+    const res = await attempt('ops-learner@test.local', 'wrong-password', `10.0.0.${i + 1}`);
     assert.ok([401, 423].includes(res.statusCode), String(res.statusCode));
   }
   // 已登录会话访问只读接口不受上面失败计数影响。
   const mine = await call(learner, 'GET', '/api/auth/me');
   assert.equal(mine.statusCode, 200, mine.body);
-  // 另一账号从同一 IP 登录仍然正常，说明额度没有按 IP 共享。
-  const other = await app.inject({
-    method: 'POST',
-    url: '/api/auth/login',
-    payload: { email: config.adminEmail, password },
-    remoteAddress: '10.0.0.1',
-  });
+  // 10.0.0.1 已用掉 1 次，补满该路由的 10/min 后同一 IP 才被拒。
+  for (let i = 0; i < 9; i += 1) await attempt('ops-learner@test.local', 'wrong-password', '10.0.0.1');
+  const blocked = await attempt('ops-learner@test.local', 'wrong-password', '10.0.0.1');
+  assert.equal(blocked.statusCode, 429, blocked.body);
+  // 插件抛的是裸 Error，错误处理要把「稍后再试」翻成限流语义，而不是「请求格式不正确」。
+  assert.equal(blocked.json().error.code, 'RATE_LIMITED');
+  // 换一个来源立刻可用：这一层只认 IP，不认身份。
+  const other = await attempt(config.adminEmail, password, '10.0.9.9');
   assert.equal(other.statusCode, 200, other.body);
 });
 

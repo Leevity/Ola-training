@@ -1,21 +1,17 @@
-import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { isSessionToken, sessionTokenCandidate } from './auth/sessions.ts';
 
 /**
- * 限流键：已登录请求按会话令牌派生（同一账号的不同设备共用账户额度），
- * 匿名请求退回真实客户端 IP。令牌只参与 sha256，不会出现在存储或日志里。
+ * 全局限流键：只用真实客户端 IP。
  *
- * 全局限流挂在 `onRequest` 上，那时 `req.actor` 尚未解析，因此这里直接读 Cookie，
- * 并且必须与 `authenticate()` 选同一枚令牌，否则限流桶和真实身份会错位。
- * 前置代理必须开启 `TRUST_PROXY`，否则 `req.ip` 是全站共享的代理地址。
+ * 之前这里会优先用会话令牌派生桶，但 `onRequest` 阶段无法确认令牌对应有效会话，
+ * 自带随机合法格式 Cookie 的请求就能换一个新桶，等于账号额度可以凭空刷新。
+ * 现在把「按身份记账」这一步交给 `account-quota.ts`——它跑在 `authenticate()`
+ * 之后，拿得到已验证的 `req.actor.accountId`。
  *
- * 已知残留：此处无法确认令牌是否对应有效会话，自带随机合法格式 Cookie 的请求会换到一个新桶。
- * 要彻底关掉这条路径，需要把全局限流退回纯 IP 键，再在 `authenticate()` 之后按 `req.actor`
- * 追加一层按账号的额度（见 backend/README 的限流一节）。
+ * 代价是同处 NAT/出口 IP 的合法用户共享这一个桶，所以 `GLOBAL_RATE_LIMIT_MAX`
+ * 放宽到默认 1200/分钟，而单个账号仍受 `ACCOUNT_RATE_LIMIT_MAX`（默认 600/分钟）约束。
+ * 前置代理必须开启 `TRUST_PROXY`，否则 `req.ip` 是全站共享的代理地址，这一层形同关闭。
  */
 export function limitKey(req: FastifyRequest): string {
-  const token = sessionTokenCandidate(req);
-  if (isSessionToken(token)) return `a:${createHash('sha256').update(token).digest('hex')}`;
   return `i:${req.ip}`;
 }

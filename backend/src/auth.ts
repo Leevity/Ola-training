@@ -5,6 +5,7 @@ import type { Database } from './db.ts';
 import type { Config } from './config.ts';
 import { accountInput, id, loginInput } from './schemas.ts';
 import { forbidden, HttpError } from './errors.ts';
+import { enforceAccountQuota } from './account-quota.ts';
 import { hashPassword, newToken, tokenHash, verifyPassword } from './auth/password.ts';
 import {
   clearSessionCookie,
@@ -208,7 +209,7 @@ async function recordFailure(db: Database, accountId: string) {
 
 export async function registerAuth(app: FastifyInstance, db: Database, config: Config) {
   const dummy = await hashPassword(randomBytes(24).toString('hex'));
-  app.addHook('preHandler', async (req) => {
+  app.addHook('preHandler', async (req, reply) => {
     const path = req.url.split('?')[0];
     if (
       req.method !== 'GET' &&
@@ -222,6 +223,8 @@ export async function registerAuth(app: FastifyInstance, db: Database, config: C
     if (isAnonymousPath(path)) return;
     if (!path.startsWith('/api/')) return;
     req.actor = await authenticate(req, db);
+    // 令牌已验证，此时才拿得到可信的 accountId；自带伪造 Cookie 的人在这里没有身份可用。
+    enforceAccountQuota(req, reply, config.accountRateLimitMax ?? 0);
     if (
       path !== '/api/auth/me' &&
       req.headers['x-ola-context'] &&

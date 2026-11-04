@@ -1,6 +1,5 @@
-// 限流键：令牌选取必须与 authenticate() 一致，否则限流桶与真实身份错位。
+// 限流键与账号额度的分工：全局只认 IP，账号额度在认证之后记账。
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import type { FastifyRequest } from 'fastify';
 import { limitKey } from '../src/limit-key.ts';
@@ -8,7 +7,6 @@ import { SESSION_COOKIE, isSessionToken, sessionTokenCandidate } from '../src/au
 
 const ACCOUNT = 'a'.repeat(64);
 const MANAGER = 'b'.repeat(64);
-const accountKey = (token: string) => `a:${createHash('sha256').update(token).digest('hex')}`;
 
 const fakeRequest = (input: {
   cookies?: Record<string, string>;
@@ -23,54 +21,62 @@ const fakeRequest = (input: {
     url: input.url ?? '/api/bootstrap',
   }) as unknown as FastifyRequest;
 
-test('限流键：带合法会话 Cookie 的请求按账号派生', () => {
-  const req = fakeRequest({ cookies: { [SESSION_COOKIE.admin]: MANAGER } });
-  assert.equal(limitKey(req), accountKey(MANAGER));
-});
-
-test('限流键：无 Cookie 或格式非法时退回真实 IP', () => {
+test('限流键：一律按真实 IP 派生，带不带 Cookie 都一样', () => {
   assert.equal(limitKey(fakeRequest({})), 'i:203.0.113.9');
-  assert.equal(limitKey(fakeRequest({ cookies: { [SESSION_COOKIE.admin]: 'short' } })), 'i:203.0.113.9');
+  assert.equal(limitKey(fakeRequest({ cookies: { [SESSION_COOKIE.admin]: MANAGER } })), 'i:203.0.113.9');
   assert.equal(
-    limitKey(fakeRequest({ cookies: { [SESSION_COOKIE.admin]: 'g'.repeat(64) } })),
+    limitKey(
+      fakeRequest({
+        cookies: { [SESSION_COOKIE.learner]: ACCOUNT },
+        headers: { 'x-ola-client': 'learner' },
+        url: '/api/learn/courses',
+      }),
+    ),
     'i:203.0.113.9',
-    '非十六进制的伪造 Cookie 不应换来一个账号桶',
   );
 });
 
-test('限流键：学员端只认学员 Cookie，管理端 Cookie 不能冒充学员身份', () => {
-  const req = fakeRequest({
-    cookies: { [SESSION_COOKIE.admin]: ACCOUNT },
-    headers: { 'x-ola-client': 'learner' },
-    url: '/api/learn/courses',
-  });
-  assert.equal(sessionTokenCandidate(req), undefined);
-  assert.equal(limitKey(req), 'i:203.0.113.9');
+test('限流键：自带合法格式 Cookie 换不来新桶（旧绕过路径已关闭）', () => {
+  const keys = new Set<string>();
+  for (let i = 0; i < 40; i += 1) {
+    keys.add(limitKey(fakeRequest({ cookies: { [SESSION_COOKIE.admin]: (i % 2 ? 'c' : 'd').repeat(64) } })));
+  }
+  assert.deepEqual([...keys], ['i:203.0.113.9'], '伪造令牌不得影响限流键');
+  assert.ok(!limitKey(fakeRequest({ cookies: { [SESSION_COOKIE.admin]: ACCOUNT } })).includes(ACCOUNT));
 });
 
-test('限流键：管理端会话访问 /api/learn/ 时两处认同一枚令牌', () => {
-  // PC 管理端跳进学习空间会带管理端 Cookie，`authenticate()` 认它，限流键也必须认它。
-  const req = fakeRequest({ cookies: { [SESSION_COOKIE.admin]: MANAGER }, url: '/api/learn/me' });
-  assert.equal(sessionTokenCandidate(req), MANAGER);
-  assert.equal(limitKey(req), accountKey(MANAGER));
-});
-
-test('限流键：同一令牌得到稳定键，不同令牌得到不同桶', () => {
-  const learnerHeaders = { 'x-ola-client': 'learner' };
-  assert.equal(
-    limitKey(fakeRequest({ cookies: { [SESSION_COOKIE.learner]: ACCOUNT }, headers: learnerHeaders })),
-    limitKey(fakeRequest({ cookies: { [SESSION_COOKIE.learner]: ACCOUNT }, headers: learnerHeaders })),
-  );
+test('限流键：不同客户端 IP 落在不同桶', () => {
   assert.notEqual(
-    limitKey(fakeRequest({ cookies: { [SESSION_COOKIE.learner]: ACCOUNT }, headers: learnerHeaders })),
-    limitKey(fakeRequest({ cookies: { [SESSION_COOKIE.learner]: MANAGER }, headers: learnerHeaders })),
-    '两个账号必须落在不同的桶里，否则一个人能替另一个人用完额度',
+    limitKey(fakeRequest({ ip: '203.0.113.9' })),
+    limitKey(fakeRequest({ ip: '198.51.100.7' })),
   );
-  assert.ok(
-    !limitKey(
+});
+
+test('令牌选取仍与 authenticate() 同规（现在只服务认证，不再参与限流键）', () => {
+  const learnerHeaders = { 'x-ola-client': 'learner' };
+  // 学员端请求头只认学员 Cookie，管理端 Cookie 不能冒充学员身份。
+  assert.equal(
+    sessionTokenCandidate(
+      fakeRequest({
+        cookies: { [SESSION_COOKIE.admin]: ACCOUNT },
+        headers: learnerHeaders,
+        url: '/api/learn/courses',
+      }),
+    ),
+    undefined,
+  );
+  // 管理端会话访问 /api/learn/ 时用的是管理端 Cookie。
+  assert.equal(
+    sessionTokenCandidate(
+      fakeRequest({ cookies: { [SESSION_COOKIE.admin]: MANAGER }, url: '/api/learn/me' }),
+    ),
+    MANAGER,
+  );
+  assert.equal(
+    sessionTokenCandidate(
       fakeRequest({ cookies: { [SESSION_COOKIE.learner]: ACCOUNT }, headers: learnerHeaders }),
-    ).includes(ACCOUNT),
-    '键里不能出现明文令牌',
+    ),
+    ACCOUNT,
   );
 });
 

@@ -37,6 +37,9 @@ services:
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?Set initial admin email}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set initial admin password}
       TRUST_PROXY: ${TRUST_PROXY:-1}
+      # IP-keyed global bucket and the per-account quota counted after session verification.
+      GLOBAL_RATE_LIMIT_MAX: ${GLOBAL_RATE_LIMIT_MAX:-1200}
+      ACCOUNT_RATE_LIMIT_MAX: ${ACCOUNT_RATE_LIMIT_MAX:-600}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       WIDGET_SIGNING_KEY: ${WIDGET_SIGNING_KEY:-}
       CSP_ENFORCE: ${CSP_ENFORCE:-}

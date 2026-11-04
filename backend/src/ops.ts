@@ -133,6 +133,11 @@ export async function registerOpsRoutes(app: FastifyInstance, db: Database, conf
       storage: config.s3 ? 's3' : 'local',
       mail: config.smtp ? 'smtp' : 'outbox',
       trustProxy: config.trustProxy,
+      // 两层限流的生效值：账号层为 0 表示只靠 IP 桶，部署时能一眼看出配额有没有配错。
+      limits: {
+        ipPerMinute: config.globalRateLimitMax ?? 600,
+        accountPerMinute: config.accountRateLimitMax ?? 0,
+      },
       signingKey: config.widgetSigningKey
         ? createHash('sha256').update(config.widgetSigningKey).digest('hex').slice(0, 8)
         : null,

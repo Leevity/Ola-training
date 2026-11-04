@@ -42,7 +42,7 @@ ola-training/
 
 ### 业务后端（`backend/`）
 
-15 个迁移、53 张表；`pg`（设置 `DATABASE_URL`）与磁盘 PGlite 双数据层；`store.ts` 的 `mutate()` 在同一事务内做乐观版本校验与审计写入；`paged()` 统一 limit/offset 且上限 500。认证链路是单一全局 `preHandler`（会话 → 上下文一致性 → CSRF → 改密/MFA 闸门）加逐路由内联守卫（`requireStaff`/`requireContent`/`requireAdmin`/`requireTenant`/`requireOrg`）。对外 HTTP 收敛在 `outbound.ts`（DNS 固定、生产要求公网 IP、仅 POST、响应尺寸上限），AI 与语音均走该入口；`integration.ts` 的 OpenMAIC 桥是刻意例外（`redirect: 'error'`、20s 超时、10MB 上限）。限流为全局 600/分钟加逐路由更严限制（注册 5/小时、组织搜索 30/分钟、客户端错误上报 10/分钟）。知识文件单文件 10MB，TXT/Markdown/PDF 文本层/DOCX/PPTX 可解析，扫描件 OCR 与向量检索未接入。
+15 个迁移、53 张表；`pg`（设置 `DATABASE_URL`）与磁盘 PGlite 双数据层；`store.ts` 的 `mutate()` 在同一事务内做乐观版本校验与审计写入；`paged()` 统一 limit/offset 且上限 500。认证链路是单一全局 `preHandler`（会话 → 上下文一致性 → CSRF → 改密/MFA 闸门）加逐路由内联守卫（`requireStaff`/`requireContent`/`requireAdmin`/`requireTenant`/`requireOrg`）。对外 HTTP 收敛在 `outbound.ts`（DNS 固定、生产要求公网 IP、仅 POST、响应尺寸上限），AI 与语音均走该入口；`integration.ts` 的 OpenMAIC 桥是刻意例外（`redirect: 'error'`、20s 超时、10MB 上限）。限流分两层：全局纯 IP 桶（`limitKey()`，默认 1200/分钟）与 `authenticate()` 之后按已验证账号记账的额度（`account-quota.ts`，默认 600/分钟，超限 429），另有逐路由更严限制（登录 10/分钟、注册 5/小时、组织搜索 30/分钟、客户端错误上报 10/分钟）。知识文件单文件 10MB，TXT/Markdown/PDF 文本层/DOCX/PPTX 可解析，扫描件 OCR 与向量检索未接入。
 
 ### OpenMAIC 与共享包
 
@@ -52,10 +52,10 @@ ola-training/
 
 | 范围                                                   | 结果                                                  |
 | ------------------------------------------------------ | ----------------------------------------------------- |
-| `backend` node:test                                    | 104 通过 / 0 失败                                     |
+| `backend` node:test                                    | 112 通过 / 0 失败                                     |
 | `admin` 19、`learner` 11、`frontend` 36                | 共 66 通过                                            |
 | `packages/classroom-ui` 25、admin-ui 25、learner-ui 22 | 共 72 通过（jsdom + React.act）                       |
-| 全部单元/集成测试                                      | 242 通过 / 0 失败                                     |
+| 全部单元/集成测试                                      | 250 通过 / 0 失败                                     |
 | `pnpm lint`                                            | 无告警                                                |
 | `pnpm build`（含后端 `tsc --noEmit`）                  | 退出码 0                                              |
 | `pnpm test:e2e`                                        | 本轮未运行（会写入本机 `backend/data`，且需三端常驻） |
@@ -69,12 +69,12 @@ ola-training/
 ## 5. 本轮修好的问题
 
 - 首启组织链路缺失。迁移 013 的组织回填在新管理员播种之前执行，实测全新数据库会得到 `tenants=[default]` 而 `organizations=[]`、`org_members=[]`，导致 `/api/orgs/:orgId` 一律 404。`backend/src/bootstrap.ts` 新增幂等 `syncOrganizations()`，在搜索索引准备后与首启播种事务末尾各调用一次；组织编码沿用 013 的 md5 派生，不占用 OLA- 序号。
-- 限流键与认证口径不一致。`backend/src/limit-key.ts` 原先把 `||` 和无括号三元表达式混写，实际取值可能与 `authenticate()` 选中的 Cookie 不同。现在两端共用 `auth/sessions.ts` 的 `sessionTokenCandidate()` / `isSessionToken()`。
+- 限流拆成两层。第一版把 `limitKey()` 与 `authenticate()` 的 Cookie 选取对齐（抽出 `sessionTokenCandidate()` / `isSessionToken()`），但那只解决「两处口径不一致」，没解决 `onRequest` 阶段无法验证令牌有效性的问题——自备一枚合法格式随机 Cookie 就能换一个新桶。现在 `limit-key.ts` 只返回 `i:<req.ip>`，按身份记账改到 `authenticate()` 之后的 `account-quota.ts`，用已验证的 `req.actor.accountId` 作键，超限 429 `ACCOUNT_RATE_LIMITED` 带 `retry-after`；`/api/health` 回显两层配额，`GLOBAL_RATE_LIMIT_MAX`/`ACCOUNT_RATE_LIMIT_MAX` 可调并写入 `compose.yaml` 与 `backend/.env.example`。同时修掉 `@fastify/rate-limit` 裸 `Error` 被通用分支写成「请求格式不正确」的语义丢失，并新增 `tests/account-quota.test.ts`（9 例）。
 - 组织参数缺失时静默降级。`requireTenant()` 在路由未绑定 `:tenantId` 时原先不校验范围，现改为显式 500 `TENANT_SCOPE_MISSING`（已核对仓库内租户路由均带该参数）。
 - 停车租户可被搜索与申请。`/api/org-join-requests` 与匿名组织搜索现在排除 `PARKING_TENANT_ID`。
 - 仓库卫生。29MB 的 PGlite 数据目录（含路径尾空格的 `backend/backend/data-acceptance `）此前不在忽略范围，`backend/` 根目录有 13 个 shell 误写产生的垃圾文件。现已加入 `.gitignore`（`**/data-acceptance/`、`**/persist/`、`backend/backend/`、`.plan/`、`tmp-*.txt`、`.trash-local-junk/`），垃圾文件移入 `.trash-local-junk/` 而非删除，未跟踪文件从 108 降到 94。
 - 新增 `.gitattributes`，为 109 个受控二进制显式标注 `binary`，`*.svg text eol=lf`（实测 45 个受控 SVG 无 CRLF）。
-- 文档口径对齐实测数字，并新增 `rate-limit-key.test.ts`（6 例）与 `tenant-scope.test.ts`（3 例），扩充 `p0-acceptance.test.ts` 与 `organizations.test.ts`。
+- 文档口径对齐实测数字，并新增 `rate-limit-key.test.ts`（重写后 5 例）与 `tenant-scope.test.ts`（3 例），扩充 `p0-acceptance.test.ts` 与 `organizations.test.ts`。
 - e2e 凭据出库：`e2e/lib/api.ts` 原先硬编码的 `admin@ola.local` 口令与本机 `backend/data/bootstrap-credentials.txt` 完全一致，等于把真实首启管理员口令写进受版本控制的文件；现改为只从 `E2E_ADMIN_PASSWORD` 等环境变量读取，缺失时 `signedIn()` 明确报错。同时把 `e2e/` 纳入 ESLint 与新增的 `tsconfig.e2e.json` 类型检查（顺带暴露并修掉 `createCourse()` 的重复 `kind` 赋值与 `authoring.spec.ts` 的只写变量），给 `playwright.config.ts` 补上后端 `webServer`，并把 CI 的 `e2e` job 改为仅标签触发——干净 checkout 没有播种账号，原配置在 main 上必然红灯。运行前提见 `docs/E2E.md`。
 
 ## 6. 风险与技术债
@@ -86,7 +86,7 @@ ola-training/
 3. 设计令牌名不副实。`shared/design-tokens.css` 仅 33 行且各端另有独立 `:root`（`admin/src/styles.css`、`learner/src/styles.css`、`frontend/src/mobile.css`），同时源码里硬编码色值达 admin 110、learner 101、frontend 456 次（跨端 416 个不同值）。品牌改造与暗色模式都会落空。
 4. 无路由库。三端各自手写路由与守卫；`admin/src/App.tsx` 只有 123 行但最长单行 2673 字符（路由与页面被压成超长行），diff、review 与错误定位都很困难。
 5. CSP 处于 Report-Only 且保留 `style-src 'unsafe-inline'`（课件与互动组件大量使用元素级 `style`），`widget.ts` 的嵌入脚本同样依赖 `'unsafe-inline'`。收紧需要 nonce/hash 方案与课件侧配合。
-6. 限流键残留风险：攻击者自备合规格式 Cookie 时会生成新的 `a:<sha256>` 桶，绕过按账号计数。彻底修法是先按纯 IP 做全局桶，`authenticate()` 之后再按账号记账。已写入 `backend/README.md` 与 `IMPLEMENTATION_STATUS.md` 未完成边界。
+6. 限流配额只在单进程内精确。账号额度由 `backend/src/account-quota.ts` 的进程内固定窗口计数，多实例部署时实际上限是「实例数 × `ACCOUNT_RATE_LIMIT_MAX`」；要跨实例精确配额需要接共享存储（Redis 等），本轮刻意不引入外部依赖。另一侧的已知代价：全局桶只认 IP，同一 NAT/出口后的合法用户共享额度，因此阈值放宽到 `GLOBAL_RATE_LIMIT_MAX=1200`。伪造 Cookie 换新桶的路径已关闭（见第 5 节）。
 7. CSRF 校验对 `liveSession === false` 的个人账号跳过。这是设计而非缺陷（无成员身份就没有可用于校验的会话令牌，这类账号只能访问 `accounts.ts` 白名单接口），但需要在验收材料里显式说明。
 8. 管理端仍会对低权限角色显示部分按钮，服务端会拒绝越权，属于体验问题而非安全问题。
 9. 部门管理员只有本部门初始化视图，没有部门级编辑接口。

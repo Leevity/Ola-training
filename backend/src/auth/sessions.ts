@@ -15,9 +15,10 @@ export const cookieName = (req: FastifyRequest) =>
   isLearnerClient(req) ? SESSION_COOKIE.learner : SESSION_COOKIE.admin;
 
 /**
- * 请求此刻可能出示的会话令牌，`authenticate()` 与限流键共用这一条判断：
+ * 请求此刻可能出示的会话令牌，只服务 `authenticate()`：
  * 学员端只认学员 Cookie；学员走 `/api/learn/` 时允许带管理端 Cookie（从管理端跳进学习空间）；
- * 其余按管理端 Cookie。两处各自实现时，限流桶和真实身份会不一致。
+ * 其余按管理端 Cookie。限流键不再读这里——`onRequest` 阶段无法确认令牌有效，
+ * 按账号记账必须等到认证之后（见 `account-quota.ts`）。
  */
 export const sessionTokenCandidate = (req: FastifyRequest): string | undefined => {
   const cookies = req.cookies ?? {};
@@ -27,7 +28,7 @@ export const sessionTokenCandidate = (req: FastifyRequest): string | undefined =
   return cookies[SESSION_COOKIE.admin];
 };
 
-/** 会话令牌是 32 字节十六进制；`startSession` 生成、`authenticate` 与限流键校验用同一把尺子。 */
+/** 会话令牌是 32 字节十六进制；`startSession` 生成，`authenticate` 用同一把尺子校验。 */
 export const isSessionToken = (token: string | undefined): token is string =>
   typeof token === 'string' && /^[a-f0-9]{64}$/.test(token);
 

@@ -46,11 +46,15 @@ pnpm --filter ola-training-backend start
 
 租户隔离采用共享数据库、租户字段、会话校验、查询约束和复合外键；目前没有数据库 RLS 或独立企业数据库。企业管理员维护成员和任务；内容作者维护课程、题目和知识；部门管理员的初始化视图限本部门，暂不提供部门级编辑接口。管理端部分按钮仍对较低权限角色显示，服务端会拒绝越权操作。
 
-### 限流键
+### 限流与账号额度
 
-全局限流 600 次/分钟，键由 `backend/src/limit-key.ts` 生成，且与 `authenticate()` 共用 `sessionTokenCandidate()` 选同一枚会话 Cookie：带合法令牌的请求按令牌 sha256 归入账号桶，其余退回真实客户端 IP（因此前置代理必须开 `TRUST_PROXY`，否则整站共用代理那一个桶）。注册、组织搜索、渲染异常上报等昂贵接口另有各自的 `config.rateLimit`。
+限流分两层，各管一件事。
 
-已知残留：`onRequest` 阶段还无法确认令牌是否对应有效会话，自带合法格式随机 Cookie 的请求可以换到新桶。要彻底关掉，需要把全局限流退回纯 IP 键，再在 `authenticate()` 之后按 `req.actor` 追加一层账号额度；本期未做，压测（`scripts/load/`）应在部署机上覆盖这一路径。
+第一层是全局 IP 桶：`backend/src/limit-key.ts` 只返回 `i:<req.ip>`，默认 `GLOBAL_RATE_LIMIT_MAX=1200` 次/分钟。它故意不按会话令牌派生——`onRequest` 阶段还无法确认令牌对应有效会话，早期版本用令牌哈希做桶键时，自带一枚合法格式随机 Cookie 的请求就能换到一个新桶，账号额度可以凭空刷新。令牌选取（`sessionTokenCandidate()`）现在只服务 `authenticate()`。
+
+第二层是账号额度：`backend/src/account-quota.ts` 在 `authenticate()` 之后按已验证的 `req.actor.accountId` 记账，默认 `ACCOUNT_RATE_LIMIT_MAX=600` 次/分钟，超限返回 429 `ACCOUNT_RATE_LIMITED` 并带 `retry-after`；成功响应带 `x-rate-limit-remaining`。匿名请求不进这一层（没有可信身份），由 IP 桶负责。计数是进程内的固定 1 分钟窗口：多实例部署时实际上限是「实例数 × 该值」，需要跨实例精确配额请改用共享存储；`0` 表示关闭这一层。
+
+因此前置代理仍需开 `TRUST_PROXY`，否则整站共用代理那一个 IP 桶（账号额度层不受影响，它不依赖 IP）；而共享出口 IP 的合法用户共用一个 IP 桶，也是 IP 阈值放宽到 1200 的原因。注册、组织搜索、渲染异常上报、登录等昂贵接口另有各自的 `config.rateLimit`。压测（`scripts/load/`）应同时覆盖这两层。
 
 ## API 约定
 
@@ -62,7 +66,7 @@ PC 学员端已在 `learner/` 实现并接入。新增 `/api/learn/overview`、�
 
 | 接口                                                                                          | 作用                                                                                                      |
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| GET `/api/health`                                                                             | 数据库健康检查；另回存储、邮件渠道、`trustProxy` 与签名密钥指纹                                           |
+| GET `/api/health`                                                                             | 数据库健康检查；另回存储、邮件渠道、`trustProxy`、两层限流配额与签名密钥指纹                              |
 | GET `/api/ready`、`/api/metrics`                                                              | 就绪探针（只回 `{ready}`）与 Prometheus 文本指标；`/api/metrics` 需 `x-metrics-token`，未配置时仅私有网段 |
 | GET `/api/widget/:token`                                                                      | 互动组件 HTML，5 分钟 HMAC 令牌即鉴权，带独立 CSP                                                         |
 | GET `/api/auth/me`；POST `/api/auth/logout`、`switch-tenant`、`password`                      | 会话、退出、切换企业、改密（改密后全部会话失效）                                                          |

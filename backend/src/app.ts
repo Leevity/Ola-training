@@ -33,13 +33,15 @@ import { registerGeneration } from './generation/index.ts';
 import { cspDirectives } from './csp.ts';
 export async function buildApp(db:Database,config:Config,logger=false){
  const app=Fastify({logger:logger?{redact:['req.headers.cookie','req.headers.authorization','req.headers["x-csrf-token"]','req.headers["x-ola-bridge"]','body.password','body.currentPassword','body.token','body.apiKey','body.encrypted_secret']}:false,bodyLimit:2*1024*1024,requestTimeout:120000,trustProxy:config.trustProxy,routerOptions:{maxParamLength:512}});
- await app.register(cookie);await app.register(helmet,{contentSecurityPolicy:{directives:cspDirectives(config),reportOnly:config.cspReportOnly}});await app.register(multipart,{limits:{fileSize:10*1024*1024,files:1,fields:2,parts:3}});await app.register(rateLimit,{global:true,max:600,timeWindow:'1 minute',keyGenerator:limitKey});
+ await app.register(cookie);await app.register(helmet,{contentSecurityPolicy:{directives:cspDirectives(config),reportOnly:config.cspReportOnly}});await app.register(multipart,{limits:{fileSize:10*1024*1024,files:1,fields:2,parts:3}});await app.register(rateLimit,{global:true,max:config.globalRateLimitMax ?? 600,timeWindow:'1 minute',keyGenerator:limitKey});
  app.setErrorHandler((error,req,reply)=>{
   if(error instanceof HttpError)return reply.code(error.status).send({error:{code:error.code,message:error.message},requestId:req.id});
   if(error instanceof ZodError)return reply.code(400).send({error:{code:'INVALID_REQUEST',message:error.issues.map(i=>`${i.path.join('.')}: ${i.message}`).slice(0,5).join('；')},requestId:req.id});
   const e=error as any;
   if(e.code==='23505')return reply.code(409).send({error:{code:'CONFLICT',message:e.constraint==='authoring_active_course'?'该课程已有其他未完成的制课任务，请先完成或取消该任务，再重试。':'记录或编号已存在'},requestId:req.id});
   if(e.code==='23503')return reply.code(400).send({error:{code:'INVALID_REFERENCE',message:'关联记录不存在或不可访问'},requestId:req.id});
+  // 插件抛的是普通 Error（只有 statusCode=429），落进下面的通用分支会被说成「请求格式不正确」，把「稍后再试」的语义丢掉。
+  if(e.statusCode===429)return reply.code(429).send({error:{code:'RATE_LIMITED',message:'请求过于频繁，请稍后重试'},requestId:req.id});
   if(e.statusCode&&e.statusCode<500)return reply.code(e.statusCode).send({error:{code:e.code||'INVALID_REQUEST',message:e.statusCode===413?'文件或请求过大':'请求格式不正确'},requestId:req.id});
   req.log.error(error,'Request failed');return reply.code(500).send({error:{code:'INTERNAL_ERROR',message:'服务处理失败，请稍后重试'},requestId:req.id});
  });

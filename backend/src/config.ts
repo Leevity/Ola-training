@@ -18,6 +18,12 @@ export type Config = {production:boolean;host:string;port:number;origin:string;l
  widgetSigningKey?:string;
  /** CSP 先以 Report-Only 上线收集违规，确认无阻断后再转强制。 */
  cspReportOnly?:boolean;
+ /** 全局限流（纯 IP 桶）每分钟上限。放宽它是为了让同处 NAT 的合法用户不被误伤。
+  *  readConfig 总是写入；测试里手搓的 Config 字面量可省略，省略处按 600 兜底。 */
+ globalRateLimitMax?:number;
+ /** authenticate() 之后的单账号每分钟上限；0 表示关闭这一层。按进程计数。
+  *  手搓 Config 省略时视为关闭，避免既有测试整份文件被账号额度截断。 */
+ accountRateLimitMax?:number;
  /** 首启管理员与管理员代设密码的账号是否强制首次登录改密。未设置时跟随 production。 */
  requirePasswordChange?:boolean};
 export function readConfig():Config {
@@ -57,8 +63,15 @@ export function readConfig():Config {
   config.widgetSigningKey = process.env.WIDGET_SIGNING_KEY?.trim()||undefined;
   // 默认 Report-Only：先在真实页面收集违规，`CSP_ENFORCE=1` 才真正拦截。
   config.cspReportOnly = !['1','true','yes'].includes((process.env.CSP_ENFORCE||'').toLowerCase());
+  // 全局限流按纯 IP 记账，账号级额度另见 account-quota.ts；两层数值都必须显式可调。
+  config.globalRateLimitMax = Number(process.env.GLOBAL_RATE_LIMIT_MAX||1200);
+  if(!Number.isInteger(config.globalRateLimitMax)||config.globalRateLimitMax<10||config.globalRateLimitMax>100000)
+    throw new Error('GLOBAL_RATE_LIMIT_MAX must be 10..100000');
+  config.accountRateLimitMax = Number(process.env.ACCOUNT_RATE_LIMIT_MAX||600);
+  if(!Number.isInteger(config.accountRateLimitMax)||config.accountRateLimitMax<0||config.accountRateLimitMax>100000)
+    throw new Error('ACCOUNT_RATE_LIMIT_MAX must be 0..100000');
   if(config.widgetSigningKey&&!/^[a-fA-F0-9]{64}$/.test(config.widgetSigningKey))throw new Error('WIDGET_SIGNING_KEY must be 64 hex characters');
-  // 直连部署下伪造 X-Forwarded-For 即可绕过账号级限流，因此不能默认开启。
+  // 直连部署下伪造 X-Forwarded-For 即可换一个新的 IP 桶，因此不能默认开启。
   if(production&&!config.trustProxy)console.warn('warning: TRUST_PROXY is off; rate limiting keys on the proxy IP. Set TRUST_PROXY=1 only when every request arrives through your own reverse proxy.');
   return config;
 }
