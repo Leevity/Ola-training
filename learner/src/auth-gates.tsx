@@ -1,130 +1,60 @@
 import { useState } from 'react';
-import { ArrowRight, KeyRound, Loader2, MailCheck, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, Copy, KeyRound, Loader2, MailCheck, ShieldCheck } from 'lucide-react';
+import { useAuthSubmit, useCopy, useLoadInfo } from '@ola/classroom-ui/auth-form';
+import {
+  AUTH_COPY as COPY,
+  currentPasswordField,
+  emailField,
+  newPasswordField,
+  oneTimeCodeField,
+  validateNewPassword,
+} from '../../shared/auth-gates.ts';
 import * as api from './api';
 
-const MIN = 12;
+// 一次性链接的解析规则是三端共用的，这里只做转发，调用方不需要知道 shared 的路径。
+export { parseAuthLink } from '../../shared/auth-gates.ts';
 
-/** 一次性链接与三端共用同一套 hash 语义：`#reset-password?token=…` / `#invite?token=…`。 */
-export function parseAuthLink(hash: string) {
-  const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
-  const token = new URLSearchParams(query).get('token') || '';
-  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-  if (path === 'reset-password') return { kind: 'reset' as const, token };
-  if (path === 'invite') return { kind: 'invite' as const, token };
-  return null;
-}
-
-export function InvitePage({ token, onDone }: { token: string; onDone: () => void }) {
-  const [info, setInfo] = useState<{ tenantName: string; memberName: string; email: string } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  useState(() => {
-    void api
-      .inviteInfo(token)
-      .then(setInfo)
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
-  });
-  if (loading)
-    return (
-      <div className="login-page">
-        <section className="login-form">
-          <div>
-            <span className="eyebrow">邀请加入</span>
-            <h2>正在核对邀请</h2>
-            <p>请稍候。</p>
-          </div>
-        </section>
-      </div>
-    );
-  if (!info)
-    return (
-      <div className="login-page">
-        <section className="login-form">
-          <div>
-            <span className="eyebrow">邀请加入</span>
-            <h2>邀请链接不可用</h2>
-            <p>{error || '链接可能已过期或已被使用，请联系企业管理员重新发送。'}</p>
-            <button className="btn primary full" onClick={onDone}>
-              返回登录
-            </button>
-          </div>
-        </section>
-      </div>
-    );
+/** PC 学员端外壳：品牌页 + 表单卡。外壳样式属于端，闸门逻辑与文案不属于端。 */
+function Gate({
+  eyebrow,
+  title,
+  description,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+  children?: React.ReactNode;
+}) {
   return (
     <div className="login-page">
       <section className="login-form">
         <div>
-          <span className="eyebrow">邀请加入</span>
-          <h2>加入{info.tenantName}</h2>
-          <p>
-            {info.memberName}，请为 {info.email} 设置登录密码。
-          </p>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (password !== confirm) {
-                setError('两次输入的新密码不一致');
-                return;
-              }
-              setBusy(true);
-              setError('');
-              try {
-                await api.acceptInvite(token, password);
-                onDone();
-              } catch (e) {
-                setError((e as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <label>
-              新密码（至少 {MIN} 位）
-              <input
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={MIN}
-                maxLength={128}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            <label>
-              再次输入新密码
-              <input
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={MIN}
-                maxLength={128}
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-              />
-            </label>
-            {error && (
-              <div role="alert" className="error-note">
-                {error}
-              </div>
-            )}
-            <button className="btn primary full" disabled={busy}>
-              {busy ? <Loader2 className="spin" size={18} /> : <KeyRound size={18} />}
-              设置密码并开始学习
-            </button>
-          </form>
+          <span className="eyebrow">{eyebrow}</span>
+          <h2>{title}</h2>
+          <p>{description}</p>
+          {children}
         </div>
       </section>
     </div>
   );
 }
 
-/** 首登改密与密码重置页面共用一套表单，避免学员端出现两种密码规则。 */
-function PasswordFields({
+const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
+  <label>
+    {label}
+    {children}
+  </label>
+);
+
+const ErrorNote = ({ message }: { message: string }) => (
+  <div role="alert" className="error-note">
+    {message}
+  </div>
+);
+
+/** 设置密码的两栏：邀请、重置、改密三屏共用，学员端因此不可能出现两种口令规则。 */
+function NewPasswordFields({
   password,
   confirm,
   onPassword,
@@ -137,156 +67,152 @@ function PasswordFields({
 }) {
   return (
     <>
-      <label>
-        新密码（至少 {MIN} 位）
-        <input
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={MIN}
-          maxLength={128}
-          value={password}
-          onChange={(e) => onPassword(e.target.value)}
-        />
-      </label>
-      <label>
-        再次输入新密码
-        <input
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={MIN}
-          maxLength={128}
-          value={confirm}
-          onChange={(e) => onConfirm(e.target.value)}
-        />
-      </label>
+      <Field label={COPY.password.newPasswordLabel}>
+        <input {...newPasswordField} value={password} onChange={(e) => onPassword(e.target.value)} />
+      </Field>
+      <Field label={COPY.password.confirmLabel}>
+        <input {...newPasswordField} value={confirm} onChange={(e) => onConfirm(e.target.value)} />
+      </Field>
     </>
+  );
+}
+
+/** 成员邀请：链接由企业管理员发出，学员在这里第一次设置登录口令。 */
+export function InvitePage({ token, onDone }: { token: string; onDone: () => void }) {
+  const info = useLoadInfo(token, api.inviteInfo);
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const form = useAuthSubmit({
+    validate: () => validateNewPassword(password, confirm),
+    run: () => api.acceptInvite(token, password),
+    onDone,
+  });
+  if (info.loading)
+    return (
+      <Gate
+        eyebrow={COPY.invite.eyebrow}
+        title={COPY.invite.loadingTitle}
+        description={COPY.invite.loadingHint}
+      >
+        <Loader2 className="spin" size={22} />
+      </Gate>
+    );
+  if (!info.data)
+    return (
+      <Gate
+        eyebrow={COPY.invite.eyebrow}
+        title={COPY.invite.invalidTitle}
+        description={COPY.invite.invalidHint}
+      >
+        <ErrorNote message={info.error || COPY.invite.memberFallback} />
+        <button className="btn primary full" onClick={onDone}>
+          {COPY.forgotPassword.back}
+          <ArrowRight size={18} />
+        </button>
+      </Gate>
+    );
+  return (
+    <Gate
+      eyebrow={COPY.invite.eyebrow}
+      title={COPY.invite.orgTitle(info.data.tenantName)}
+      description={COPY.invite.memberHint(info.data.memberName, info.data.email)}
+    >
+      <form onSubmit={form.submit}>
+        <NewPasswordFields
+          password={password}
+          confirm={confirm}
+          onPassword={setPassword}
+          onConfirm={setConfirm}
+        />
+        {form.error && <ErrorNote message={form.error} />}
+        <button className="btn primary full" disabled={form.busy}>
+          {form.busy ? <Loader2 className="spin" size={18} /> : <KeyRound size={18} />}
+          {COPY.invite.setPasswordSubmit}
+        </button>
+      </form>
+    </Gate>
   );
 }
 
 export function ForgotPassword({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState('');
-  const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const [error, setError] = useState('');
+  const form = useAuthSubmit({
+    run: () => api.forgotPassword(email.trim()),
+    onDone: () => setSent(true),
+  });
+  if (sent)
+    return (
+      <Gate
+        eyebrow={COPY.forgotPassword.eyebrow}
+        title={COPY.forgotPassword.title}
+        description={COPY.forgotPassword.hint}
+      >
+        <p className="notice" role="status">
+          {COPY.forgotPassword.sentNotice}
+        </p>
+        <button className="btn primary full" onClick={onDone}>
+          {COPY.forgotPassword.back}
+          <ArrowRight size={18} />
+        </button>
+      </Gate>
+    );
   return (
-    <div className="login-page">
-      <section className="login-form">
-        <div>
-          <span className="eyebrow">找回密码</span>
-          <h2>发送重置链接</h2>
-          <p>填写登录邮箱，我们会发送一条 30 分钟内有效的链接。</p>
-          {sent ? (
-            <>
-              <p className="notice" role="status">
-                如果该邮箱已开通账号，重置邮件会立即发出。请检查收件箱与垃圾邮件目录。
-              </p>
-              <button className="btn primary full" onClick={onDone}>
-                返回登录
-                <ArrowRight size={18} />
-              </button>
-            </>
-          ) : (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setBusy(true);
-                setError('');
-                try {
-                  await api.forgotPassword(email.trim());
-                  setSent(true);
-                } catch (e) {
-                  setError((e as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <label>
-                登录邮箱
-                <input
-                  type="email"
-                  autoComplete="username"
-                  required
-                  maxLength={254}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-              {error && (
-                <div role="alert" className="error-note">
-                  {error}
-                </div>
-              )}
-              <button className="btn primary full" disabled={busy}>
-                {busy ? <Loader2 className="spin" size={18} /> : <MailCheck size={18} />}
-                发送重置链接
-              </button>
-              <button type="button" className="text-btn" onClick={onDone}>
-                返回登录
-              </button>
-            </form>
-          )}
-        </div>
-      </section>
-    </div>
+    <Gate
+      eyebrow={COPY.forgotPassword.eyebrow}
+      title={COPY.forgotPassword.title}
+      description={COPY.forgotPassword.hint}
+    >
+      <form onSubmit={form.submit}>
+        <Field label={COPY.password.emailLabel}>
+          <input {...emailField} value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+        {form.error && <ErrorNote message={form.error} />}
+        <button className="btn primary full" disabled={form.busy}>
+          {form.busy ? <Loader2 className="spin" size={18} /> : <MailCheck size={18} />}
+          {COPY.forgotPassword.submit}
+        </button>
+        <button type="button" className="text-btn" onClick={onDone}>
+          {COPY.forgotPassword.back}
+        </button>
+      </form>
+    </Gate>
   );
 }
 
+/** 重置链接里的 token 只在提交时使用，页面不缓存；成功后必须重新登录。 */
 export function ResetPassword({ token, onDone }: { token: string; onDone: () => void }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const form = useAuthSubmit({
+    validate: () => validateNewPassword(password, confirm),
+    run: () => api.resetPassword(token, password),
+    onDone,
+  });
   return (
-    <div className="login-page">
-      <section className="login-form">
-        <div>
-          <span className="eyebrow">重置密码</span>
-          <h2>设置新密码</h2>
-          <p>链接只能使用一次，保存后需要重新登录。</p>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (password !== confirm) {
-                setError('两次输入的新密码不一致');
-                return;
-              }
-              setBusy(true);
-              setError('');
-              try {
-                await api.resetPassword(token, password);
-                onDone();
-              } catch (e) {
-                setError((e as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <PasswordFields
-              password={password}
-              confirm={confirm}
-              onPassword={setPassword}
-              onConfirm={setConfirm}
-            />
-            {error && (
-              <div role="alert" className="error-note">
-                {error}
-              </div>
-            )}
-            <button className="btn primary full" disabled={busy}>
-              {busy ? <Loader2 className="spin" size={18} /> : <KeyRound size={18} />}
-              保存并返回登录
-            </button>
-          </form>
-        </div>
-      </section>
-    </div>
+    <Gate
+      eyebrow={COPY.resetPassword.eyebrow}
+      title={COPY.resetPassword.title}
+      description={COPY.resetPassword.hint}
+    >
+      <form onSubmit={form.submit}>
+        <NewPasswordFields
+          password={password}
+          confirm={confirm}
+          onPassword={setPassword}
+          onConfirm={setConfirm}
+        />
+        {form.error && <ErrorNote message={form.error} />}
+        <button className="btn primary full" disabled={form.busy}>
+          {form.busy ? <Loader2 className="spin" size={18} /> : <KeyRound size={18} />}
+          {COPY.resetPassword.submit}
+        </button>
+      </form>
+    </Gate>
   );
 }
 
+/** 首登或管理员代设密码后强制改密；改密成功会删除全部会话，需要重新登录。 */
 export function ChangePassword({
   forced,
   onDone,
@@ -299,167 +225,117 @@ export function ChangePassword({
   const [currentPassword, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const form = useAuthSubmit({
+    validate: () => validateNewPassword(password, confirm),
+    run: () => api.changePassword(currentPassword, password),
+    onDone,
+  });
   return (
-    <div className="login-page">
-      <section className="login-form">
-        <div>
-          <span className="eyebrow">账号安全</span>
-          <h2>{forced ? '请设置新的登录密码' : '修改登录密码'}</h2>
-          <p>
-            {forced
-              ? '当前密码由管理员设置，请先改成仅你知道的新密码。'
-              : '修改后其他设备上的登录会同时失效。'}
-          </p>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (password !== confirm) {
-                setError('两次输入的新密码不一致');
-                return;
-              }
-              setBusy(true);
-              setError('');
-              try {
-                await api.changePassword(currentPassword, password);
-                onDone();
-              } catch (e) {
-                setError((e as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <label>
-              当前密码
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                maxLength={128}
-                value={currentPassword}
-                onChange={(e) => setCurrent(e.target.value)}
-              />
-            </label>
-            <PasswordFields
-              password={password}
-              confirm={confirm}
-              onPassword={setPassword}
-              onConfirm={setConfirm}
-            />
-            {error && (
-              <div role="alert" className="error-note">
-                {error}
-              </div>
-            )}
-            <button className="btn primary full" disabled={busy}>
-              {busy ? <Loader2 className="spin" size={18} /> : <KeyRound size={18} />}
-              保存新密码
-            </button>
-            <button type="button" className="text-btn" onClick={onSignOut}>
-              退出登录
-            </button>
-          </form>
-        </div>
-      </section>
-    </div>
+    <Gate
+      eyebrow={COPY.changePassword.eyebrow}
+      title={forced ? COPY.changePassword.forcedTitle : COPY.changePassword.voluntaryTitle}
+      description={forced ? COPY.changePassword.forcedHint : COPY.changePassword.voluntaryHint}
+    >
+      <form onSubmit={form.submit}>
+        <Field label={COPY.password.currentLabel}>
+          <input
+            {...currentPasswordField}
+            value={currentPassword}
+            onChange={(e) => setCurrent(e.target.value)}
+          />
+        </Field>
+        <NewPasswordFields
+          password={password}
+          confirm={confirm}
+          onPassword={setPassword}
+          onConfirm={setConfirm}
+        />
+        {form.error && <ErrorNote message={form.error} />}
+        <button className="btn primary full" disabled={form.busy}>
+          {form.busy ? <Loader2 className="spin" size={18} /> : <KeyRound size={18} />}
+          {COPY.changePassword.submit}
+        </button>
+        <button type="button" className="text-btn" onClick={onSignOut}>
+          {COPY.changePassword.signOut}
+        </button>
+      </form>
+    </Gate>
   );
 }
 
+/** 企业要求二次验证但账号尚未绑定：闸门只放行绑定接口，因此这里必须能完成绑定或退出。 */
 export function MfaBind({ onDone, onSignOut }: { onDone: () => void; onSignOut: () => void }) {
   const [secret, setSecret] = useState('');
+  const [otpauth, setOtpauth] = useState('');
   const [code, setCode] = useState('');
   const [codes, setCodes] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const enroll = useAuthSubmit({
+    run: async () => {
+      const result = await api.enrollTotp();
+      setSecret(result.secret);
+      setOtpauth(result.otpauth);
+    },
+  });
+  const confirm = useAuthSubmit({
+    validate: () => (code.trim().length < oneTimeCodeField.maxLength ? COPY.mfa.codeRequired : ''),
+    run: async () => {
+      setCodes((await api.confirmTotp(code.trim())).recoveryCodes);
+    },
+  });
+  const { copied, copy } = useCopy();
+  const error = enroll.error || confirm.error;
   return (
-    <div className="login-page">
-      <section className="login-form">
-        <div>
-          <span className="eyebrow">账号安全</span>
-          <h2>绑定二次验证</h2>
-          <p>所在企业要求登录时进行二次验证。</p>
-          {!secret && (
-            <button
-              className="btn primary full"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                setError('');
-                try {
-                  const result = await api.enrollTotp();
-                  setSecret(result.secret);
-                } catch (e) {
-                  setError((e as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              {busy ? <Loader2 className="spin" size={18} /> : <ShieldCheck size={18} />}
-              获取绑定密钥
-            </button>
-          )}
-          {secret && !codes.length && (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setBusy(true);
-                setError('');
-                try {
-                  const result = await api.confirmTotp(code.trim());
-                  setCodes(result.recoveryCodes);
-                } catch (e) {
-                  setError((e as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <p className="notice" style={{ wordBreak: 'break-all', fontFamily: 'monospace' }}>
-                {secret}
-              </p>
-              <label>
-                验证器中的 6 位验证码
-                <input
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  required
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                />
-              </label>
-              <button className="btn primary full" disabled={busy}>
-                {busy ? <Loader2 className="spin" size={18} /> : <ShieldCheck size={18} />}
-                完成绑定
-              </button>
-            </form>
-          )}
-          {codes.length > 0 && (
-            <>
-              <p className="notice">
-                恢复码只显示这一次，请保存在安全位置：
-                <br />
-                <span style={{ whiteSpace: 'pre-wrap' }}>{codes.join('\n')}</span>
-              </p>
-              <button className="btn primary full" onClick={onDone}>
-                我已保存，继续学习
-                <ArrowRight size={18} />
-              </button>
-            </>
-          )}
-          {error && (
-            <div role="alert" className="error-note">
-              {error}
-            </div>
-          )}
-          <button type="button" className="text-btn" onClick={onSignOut}>
-            退出登录
+    <Gate eyebrow={COPY.mfa.eyebrow} title={COPY.mfa.title} description={COPY.mfa.hint}>
+      {!secret && (
+        <button className="btn primary full" disabled={enroll.busy} onClick={() => void enroll.submit()}>
+          {enroll.busy ? <Loader2 className="spin" size={18} /> : <ShieldCheck size={18} />}
+          {COPY.mfa.enroll}
+        </button>
+      )}
+      {secret && !codes.length && (
+        <form onSubmit={confirm.submit}>
+          <p className="notice" style={{ wordBreak: 'break-all', fontFamily: 'monospace' }}>
+            {secret}
+          </p>
+          <button type="button" className="text-btn" onClick={() => void copy(secret)}>
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            {copied ? COPY.mfa.copiedSecret : COPY.mfa.copySecret}
           </button>
-        </div>
-      </section>
-    </div>
+          {otpauth && (
+            <p className="notice" style={{ wordBreak: 'break-all' }}>
+              {COPY.mfa.otpauthHint(otpauth)}
+            </p>
+          )}
+          <Field label={COPY.mfa.codeLabel}>
+            <input {...oneTimeCodeField} value={code} onChange={(e) => setCode(e.target.value)} />
+          </Field>
+          <button className="btn primary full" disabled={confirm.busy}>
+            {confirm.busy ? <Loader2 className="spin" size={18} /> : <ShieldCheck size={18} />}
+            {COPY.mfa.confirm}
+          </button>
+        </form>
+      )}
+      {codes.length > 0 && (
+        <>
+          <p className="notice">
+            {COPY.mfa.recoveryTitle}
+            <br />
+            <span style={{ whiteSpace: 'pre-wrap' }}>{codes.join('\n')}</span>
+          </p>
+          <button type="button" className="text-btn" onClick={() => void copy(codes.join('\n'))}>
+            <Copy size={14} />
+            {COPY.mfa.copyRecovery}
+          </button>
+          <button className="btn primary full" onClick={onDone}>
+            {COPY.mfa.doneLearner}
+            <ArrowRight size={18} />
+          </button>
+        </>
+      )}
+      {error && <ErrorNote message={error} />}
+      <button type="button" className="text-btn" onClick={onSignOut}>
+        {COPY.mfa.signOut}
+      </button>
+    </Gate>
   );
 }

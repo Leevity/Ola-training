@@ -54,8 +54,8 @@ ola-training/
 | ------------------------------------------------------ | ----------------------------------------------------- |
 | `backend` node:test                                    | 112 通过 / 0 失败                                     |
 | `admin` 19、`learner` 11、`frontend` 36                | 共 66 通过                                            |
-| `packages/classroom-ui` 25、admin-ui 25、learner-ui 22 | 共 72 通过（jsdom + React.act）                       |
-| 全部单元/集成测试                                      | 250 通过 / 0 失败                                     |
+| `packages/classroom-ui` 35、admin-ui 25、learner-ui 22 | 共 82 通过（jsdom + React.act）                       |
+| 全部单元/集成测试                                      | 260 通过 / 0 失败                                     |
 | `pnpm lint`                                            | 无告警                                                |
 | `pnpm build`（含后端 `tsc --noEmit`）                  | 退出码 0                                              |
 | `pnpm test:e2e`                                        | 本轮未运行（会写入本机 `backend/data`，且需三端常驻） |
@@ -76,13 +76,14 @@ ola-training/
 - 新增 `.gitattributes`，为 109 个受控二进制显式标注 `binary`，`*.svg text eol=lf`（实测 45 个受控 SVG 无 CRLF）。
 - 文档口径对齐实测数字，并新增 `rate-limit-key.test.ts`（重写后 5 例）与 `tenant-scope.test.ts`（3 例），扩充 `p0-acceptance.test.ts` 与 `organizations.test.ts`。
 - e2e 凭据出库：`e2e/lib/api.ts` 原先硬编码的 `admin@ola.local` 口令与本机 `backend/data/bootstrap-credentials.txt` 完全一致，等于把真实首启管理员口令写进受版本控制的文件；现改为只从 `E2E_ADMIN_PASSWORD` 等环境变量读取，缺失时 `signedIn()` 明确报错。同时把 `e2e/` 纳入 ESLint 与新增的 `tsconfig.e2e.json` 类型检查（顺带暴露并修掉 `createCourse()` 的重复 `kind` 赋值与 `authoring.spec.ts` 的只写变量），给 `playwright.config.ts` 补上后端 `webServer`，并把 CI 的 `e2e` job 改为仅标签触发——干净 checkout 没有播种账号，原配置在 main 上必然红灯。运行前提见 `docs/E2E.md`。
+- 三端登录闸门收敛为单一实现。`auth-gates.tsx` 此前有三份（admin 453、learner 465、frontend 420 行，合计 1338 行），规则与文案各抄一遍且已分化：只有管理端拦得住重复提交，同一句「两次输入的新密码不一致」有三份措辞，邀请核对把请求写在 `useState(() => …)` 的渲染初值里（StrictMode 下同一枚令牌请求两遍、卸载后仍会写状态）。现在与视图无关的部分全部下沉到 `shared/auth-gates.ts`（一次性链接解析、口令长度与输入框属性、校验判定、全部可见文案）和 `@ola/classroom-ui/auth-form`（`useAuthSubmit` / `useLoadInfo` / `useCopy`），三端只保留各自的外壳与类名，分别降到 297／341／288 行；H5 与 PC 学员端因此同时拿到了重复提交保护、`autoComplete` 与长度约束、验证器密钥复制和 `otpauth` 链接。新增 `packages/classroom-ui/test/auth-gates.test.mjs`（10 例）既测契约与钩子行为，也反向扫描三份源码，禁止再出现第二份令牌正则、硬编码口令长度、复制的文案或塞进渲染初值的请求。
 
 ## 6. 风险与技术债
 
-按影响排序，均未在本轮改动：
+按影响排序，除第 2 条本轮已收敛外其余均未改动：
 
 1. OpenMAIC 全量内置（见第 1 节）。建议改为 git submodule、私有 registry 包或独立部署服务，历史包袱可用 `git-filter-repo` 处理，否则仓库体积与 CI 时间会持续增长。
-2. 三端重复实现。`auth-gates.tsx` 存在 3 份（admin 453、learner 465、frontend 420 行，合计 1338 行）且已开始分化；登录守卫、会话上下文、CSRF 约定这类安全逻辑分散在三份副本里，修复需要人工同步。
+2. 三端仍各留一份登录外壳，但规则与文案已单一来源。`auth-gates.tsx` 的三份副本本轮收敛为 297／341／288 行，剩下的只有各自 DOM 结构与类名（`login-panel`／`login-form`／`mobile-login`），链接解析、口令约束、校验与全部文案在 `shared/auth-gates.ts` 与 `@ola/classroom-ui/auth-form`，并由 `packages/classroom-ui/test/auth-gates.test.mjs` 反向锁定，不会再各端复制一份。仍然存在的重复是三份外壳各自的色值与间距，需要并入设计令牌（第 3 条）。
 3. 设计令牌名不副实。`shared/design-tokens.css` 仅 33 行且各端另有独立 `:root`（`admin/src/styles.css`、`learner/src/styles.css`、`frontend/src/mobile.css`），同时源码里硬编码色值达 admin 110、learner 101、frontend 456 次（跨端 416 个不同值）。品牌改造与暗色模式都会落空。
 4. 无路由库。三端各自手写路由与守卫；`admin/src/App.tsx` 只有 123 行但最长单行 2673 字符（路由与页面被压成超长行），diff、review 与错误定位都很困难。
 5. CSP 处于 Report-Only 且保留 `style-src 'unsafe-inline'`（课件与互动组件大量使用元素级 `style`），`widget.ts` 的嵌入脚本同样依赖 `'unsafe-inline'`。收紧需要 nonce/hash 方案与课件侧配合。

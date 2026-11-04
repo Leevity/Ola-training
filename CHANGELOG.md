@@ -1,5 +1,15 @@
 # 更新记录
 
+## 2026-11-04（第四批）— 三端登录闸门收敛为单一实现
+
+- **共享契约**：新增 `shared/auth-gates.ts`，把与视图无关的部分一次性写清——一次性链接的解析规则（`#reset-password?token=…` / `#invite?token=…` + 64 位十六进制令牌）、口令与字段长度（`PASSWORD.min/max/emailMax/totpLength`）、可直接展开到 `<input>` 的属性组（`currentPasswordField` / `newPasswordField` / `emailField` / `oneTimeCodeField`，含 `autoComplete`）、校验判定（`validateNewPassword`）以及**全部对用户可见的文案**（`AUTH_COPY`）。该文件刻意不引 React，因为 `shared/` 同时被后端引用。
+- **共享表单状态**：新增 `@ola/classroom-ui/auth-form`（`packages/classroom-ui/src/auth-form.tsx`，并在 package.json `exports` 里开出子路径）。`useAuthSubmit` 是唯一一份「拦重复提交 → 先跑客户端校验 → 成功才收尾 → 失败取服务端消息」的流程；`useLoadInfo` 用 `useEffect` + 取消标记取代原先写进 `useState(() => { void api… })` 渲染初值的请求；`useCopy` 提供一次性复制反馈，写入失败不假装成功。
+- **修掉的真实缺陷**：三端原先只有管理端拦得住重复提交，PC 学员端与 H5 的按钮可以在请求飞行中被连点；邀请核对把网络请求塞进 `useState` 的初值函数，StrictMode 下同一枚一次性令牌请求发两遍、组件卸载后还会继续 `setState`；口令长度、`autoComplete`、错误文案在三个文件里各抄一份且已开始分化（同一句「两次输入的新密码不一致」有三种写法）。H5 与 PC 学员端还缺 `otpauth` 导入链接与绑定密钥/恢复码的复制按钮，本轮一并补齐。
+- **三端只留外壳**：`admin/src/auth-gates.tsx` 453→297 行、`learner/src/auth-gates.tsx` 465→341 行、`frontend/src/auth-gates.tsx` 420→288 行（合计 1338→926 行），余下的是各自的 DOM 结构与类名（`login-panel`／`login-form`／`mobile-login`）与端特有的收尾（管理端带退出登录、H5 无登出）。导出的组件名与 props 全部保持不变，`admin/src/session.tsx`、`admin/src/prototype/*`、`learner/src/App.tsx`、`frontend/src/portal.tsx` 无需改动；三端的 `parseAuthLink` 改为转发共享实现。
+- **回归护栏**：新增 `packages/classroom-ui/test/auth-gates.test.mjs`（10 例）。除契约（链接解析、口令判定、属性组、文案与角色名）与钩子行为（连点只发一次、校验短路不打服务端、令牌变化重拉、卸载后响应丢弃、复制失败不显示「已复制」）外，还反向读取三份 `auth-gates.tsx`，禁止再出现第二份令牌正则、硬编码 `minLength={12}`／`maxLength={128}`、复制的文案，或把请求写进 `useState` 初值。
+- **文档**：`PROJECT_ANALYSIS.md` 风险第 2 条从「三端重复实现且已开始分化」降级为「端上只剩外壳，剩余重复是色值（并入第 3 条设计令牌）」，第 5 节补本轮条目，基线表改为共享课堂 35／总计 260；`IMPLEMENTATION_STATUS.md` 未完成边界第 7 项摘掉「三端各有一份 `auth-gates.tsx`」，前端健壮性行补上单一来源口径与证据，体积与格式检查数字按本轮实测更新（153 受管／77 存量跳过），「死资源 0」标注为本轮未复测。
+- 验证：`pnpm verify`（lint → 格式 → `typecheck:e2e` → 构建 → 全部测试）退出码 0；根 `pnpm test` 由 250 项增至 **260 项全绿**（共享课堂 25→35，新增 `auth-gates.test.mjs` 10 例；后端 112、管理端 19、PC 学员端 11、H5 36、管理端 UI 25、PC 学员端 UI 22 不变）。三端 `tsc -b` 与 vite 构建、`node scripts/check-format.mjs origin/main`（153 检查／77 存量跳过）均通过。两点如实记录：其一，本轮有一次 `pnpm verify` 在后端阶段出现 1 例失败，当时的输出被过滤没留住用例名，随后 4 次后端全量与 1 次完整 `pnpm verify` 均绿，判为 Windows 临时目录清理的一次性抖动而非本批改动引入；其二，闸门改动只做了单测与类型/构建验证，未跑浏览器端 e2e（`pnpm test:e2e` 需要私有口令且会写入本机 `backend/data`），三屏真实渲染仍需人工过一遍。
+
 ## 2026-11-04（第三批）— 限流两层化：全局纯 IP 桶 + 认证后账号额度
 
 - **关闭账号额度的伪造绕过**：`limitKey()` 之前对有会话的请求按令牌 sha256 派生桶，但 `onRequest` 阶段无法确认令牌是否对应有效会话——自带一枚合法格式的随机 Cookie 就能换到一个全新桶，等于账号额度可以凭空刷新。现在 `backend/src/limit-key.ts` 只返回 `i:<req.ip>`，把「按身份记账」这一步搬到认证之后。

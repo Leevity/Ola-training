@@ -1,16 +1,20 @@
 import { useState } from 'react';
+import { useAuthSubmit, useCopy, useLoadInfo } from '@ola/classroom-ui/auth-form';
+import {
+  AUTH_COPY as COPY,
+  busyLabel,
+  currentPasswordField,
+  emailField,
+  newPasswordField,
+  oneTimeCodeField,
+  validateNewPassword,
+} from '../../shared/auth-gates.ts';
 import * as api from '@ola/learner-client';
 
-/** 一次性链接与三端共用同一套 hash 语义：`#reset-password?token=…` / `#invite?token=…`。 */
-export function parseAuthLink(hash: string) {
-  const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
-  const token = new URLSearchParams(query).get('token') || '';
-  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
-  if (path === 'reset-password') return { kind: 'reset' as const, token };
-  if (path === 'invite') return { kind: 'invite' as const, token };
-  return null;
-}
+// 一次性链接的解析规则是三端共用的，这里只做转发，调用方不需要知道 shared 的路径。
+export { parseAuthLink } from '../../shared/auth-gates.ts';
 
+/** H5 外壳：移动端单列表单。按钮是纯文字，进行中的提示走 `busyLabel`。 */
 function Shell({
   title,
   description,
@@ -18,7 +22,7 @@ function Shell({
 }: {
   title: string;
   description: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
     <div className="app-shell mobile-login">
@@ -37,60 +41,68 @@ function Shell({
   );
 }
 
+const ErrorNote = ({ message }: { message: string }) => (
+  <div role="alert" className="mobile-error">
+    {message}
+  </div>
+);
+
+/** 设置密码的两栏：邀请、重置、改密三屏共用，H5 因此不可能出现两种口令规则。 */
+function NewPasswordFields({
+  password,
+  confirm,
+  onPassword,
+  onConfirm,
+}: {
+  password: string;
+  confirm: string;
+  onPassword: (value: string) => void;
+  onConfirm: (value: string) => void;
+}) {
+  return (
+    <>
+      <label>
+        {COPY.password.newPasswordLabel}
+        <input {...newPasswordField} value={password} onChange={(e) => onPassword(e.target.value)} />
+      </label>
+      <label>
+        {COPY.password.confirmLabel}
+        <input {...newPasswordField} value={confirm} onChange={(e) => onConfirm(e.target.value)} />
+      </label>
+    </>
+  );
+}
+
 export function MobileForgotPassword({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState('');
-  const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const [error, setError] = useState('');
+  const form = useAuthSubmit({
+    run: () => api.forgotPassword(email.trim()),
+    onDone: () => setSent(true),
+  });
   return (
-    <Shell title="找回密码" description="填写登录邮箱，我们会发送一条 30 分钟内有效的链接。">
+    <Shell title={COPY.forgotPassword.title} description={COPY.forgotPassword.hint}>
       {sent ? (
         <>
           <p className="notice" role="status">
-            如果该邮箱已开通账号，重置邮件会立即发出。请检查收件箱与垃圾邮件目录。
+            {COPY.forgotPassword.sentNotice}
           </p>
           <button className="primary-button" onClick={onDone}>
-            返回登录
+            {COPY.forgotPassword.back}
           </button>
         </>
       ) : (
-        <form
-          className="mobile-form"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setBusy(true);
-            setError('');
-            try {
-              await api.forgotPassword(email.trim());
-              setSent(true);
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
+        <form className="mobile-form" onSubmit={form.submit}>
           <label>
-            登录邮箱
-            <input
-              type="email"
-              autoComplete="username"
-              required
-              maxLength={254}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
+            {COPY.password.emailLabel}
+            <input {...emailField} value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
-          {error && (
-            <div role="alert" className="mobile-error">
-              {error}
-            </div>
-          )}
-          <button className="primary-button" disabled={busy}>
-            {busy ? '正在发送…' : '发送重置链接'}
+          {form.error && <ErrorNote message={form.error} />}
+          <button className="primary-button" disabled={form.busy}>
+            {form.busy ? busyLabel(COPY.forgotPassword.submitVerb) : COPY.forgotPassword.submit}
           </button>
           <button type="button" className="text-action" onClick={onDone}>
-            返回登录
+            {COPY.forgotPassword.back}
           </button>
         </form>
       )}
@@ -98,323 +110,179 @@ export function MobileForgotPassword({ onDone }: { onDone: () => void }) {
   );
 }
 
+/** 重置链接里的 token 只在提交时使用，页面不缓存；成功后必须重新登录。 */
 export function MobileResetPassword({ token, onDone }: { token: string; onDone: () => void }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const form = useAuthSubmit({
+    validate: () => validateNewPassword(password, confirm),
+    run: () => api.resetPassword(token, password),
+    onDone,
+  });
   return (
-    <Shell title="设置新密码" description="链接只能使用一次，保存后需要重新登录。">
-      <form
-        className="mobile-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (password !== confirm) {
-            setError('两次输入的新密码不一致');
-            return;
-          }
-          setBusy(true);
-          setError('');
-          try {
-            await api.resetPassword(token, password);
-            onDone();
-          } catch (e) {
-            setError((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <label>
-          新密码（至少 12 位）
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={128}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <label>
-          再次输入新密码
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={128}
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-          />
-        </label>
-        {error && (
-          <div role="alert" className="mobile-error">
-            {error}
-          </div>
-        )}
-        <button className="primary-button" disabled={busy}>
-          {busy ? '正在保存…' : '保存并返回登录'}
+    <Shell title={COPY.resetPassword.title} description={COPY.resetPassword.hint}>
+      <form className="mobile-form" onSubmit={form.submit}>
+        <NewPasswordFields
+          password={password}
+          confirm={confirm}
+          onPassword={setPassword}
+          onConfirm={setConfirm}
+        />
+        {form.error && <ErrorNote message={form.error} />}
+        <button className="primary-button" disabled={form.busy}>
+          {form.busy ? busyLabel(COPY.resetPassword.submitVerb) : COPY.resetPassword.submit}
         </button>
       </form>
     </Shell>
   );
 }
 
+/** 成员邀请：链接由企业管理员发出，学员在手机上第一次设置登录口令。 */
 export function MobileInvite({ token, onDone }: { token: string; onDone: () => void }) {
-  const [info, setInfo] = useState<{ tenantName: string; memberName: string; email: string } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const info = useLoadInfo(token, api.inviteInfo);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  useState(() => {
-    void api
-      .inviteInfo(token)
-      .then(setInfo)
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
+  const form = useAuthSubmit({
+    validate: () => validateNewPassword(password, confirm),
+    run: () => api.acceptInvite(token, password),
+    onDone,
   });
-  if (loading)
+  if (info.loading) return <Shell title={COPY.invite.loadingTitle} description={COPY.invite.loadingHint} />;
+  if (!info.data)
     return (
-      <Shell title="正在核对邀请" description="请稍候。">
-        {null}
-      </Shell>
-    );
-  if (!info)
-    return (
-      <Shell title="邀请链接不可用" description="链接可能已过期或已被使用。">
-        <div role="alert" className="mobile-error">
-          {error || '请联系企业管理员重新发送邀请'}
-        </div>
+      <Shell title={COPY.invite.invalidTitle} description={COPY.invite.invalidHint}>
+        <ErrorNote message={info.error || COPY.invite.memberFallback} />
         <button className="primary-button" onClick={onDone}>
-          返回登录
+          {COPY.forgotPassword.back}
         </button>
       </Shell>
     );
   return (
     <Shell
-      title={`加入${info.tenantName}`}
-      description={`${info.memberName}，请为 ${info.email} 设置登录密码。`}
+      title={COPY.invite.orgTitle(info.data.tenantName)}
+      description={COPY.invite.memberHint(info.data.memberName, info.data.email)}
     >
-      <form
-        className="mobile-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (password !== confirm) {
-            setError('两次输入的新密码不一致');
-            return;
-          }
-          setBusy(true);
-          setError('');
-          try {
-            await api.acceptInvite(token, password);
-            onDone();
-          } catch (e) {
-            setError((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <label>
-          新密码（至少 12 位）
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={128}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <label>
-          再次输入新密码
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={128}
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-          />
-        </label>
-        {error && (
-          <div role="alert" className="mobile-error">
-            {error}
-          </div>
-        )}
-        <button className="primary-button" disabled={busy}>
-          {busy ? '正在保存…' : '设置密码并开始学习'}
+      <form className="mobile-form" onSubmit={form.submit}>
+        <NewPasswordFields
+          password={password}
+          confirm={confirm}
+          onPassword={setPassword}
+          onConfirm={setConfirm}
+        />
+        {form.error && <ErrorNote message={form.error} />}
+        <button className="primary-button" disabled={form.busy}>
+          {form.busy ? busyLabel(COPY.invite.submitVerb) : COPY.invite.setPasswordSubmit}
         </button>
       </form>
     </Shell>
   );
 }
 
+/** 首登或管理员代设密码后强制改密；改密成功会删除全部会话，需要重新登录。 */
 export function MobileChangePassword({ forced, onDone }: { forced: boolean; onDone: () => void }) {
   const [currentPassword, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const form = useAuthSubmit({
+    validate: () => validateNewPassword(password, confirm),
+    run: () => api.changePassword(currentPassword, password),
+    onDone,
+  });
   return (
     <Shell
-      title={forced ? '请设置新的登录密码' : '修改登录密码'}
-      description={
-        forced ? '当前密码由管理员设置，请先改成仅你知道的新密码。' : '修改后其他设备上的登录会同时失效。'
-      }
+      title={forced ? COPY.changePassword.forcedTitle : COPY.changePassword.voluntaryTitle}
+      description={forced ? COPY.changePassword.forcedHint : COPY.changePassword.voluntaryHint}
     >
-      <form
-        className="mobile-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (password !== confirm) {
-            setError('两次输入的新密码不一致');
-            return;
-          }
-          setBusy(true);
-          setError('');
-          try {
-            await api.changePassword(currentPassword, password);
-            onDone();
-          } catch (e) {
-            setError((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
+      <form className="mobile-form" onSubmit={form.submit}>
         <label>
-          当前密码
+          {COPY.password.currentLabel}
           <input
-            type="password"
-            autoComplete="current-password"
-            required
-            maxLength={128}
+            {...currentPasswordField}
             value={currentPassword}
             onChange={(e) => setCurrent(e.target.value)}
           />
         </label>
-        <label>
-          新密码（至少 12 位）
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={128}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <label>
-          再次输入新密码
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={128}
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-          />
-        </label>
-        {error && (
-          <div role="alert" className="mobile-error">
-            {error}
-          </div>
-        )}
-        <button className="primary-button" disabled={busy}>
-          {busy ? '正在保存…' : '保存新密码'}
+        <NewPasswordFields
+          password={password}
+          confirm={confirm}
+          onPassword={setPassword}
+          onConfirm={setConfirm}
+        />
+        {form.error && <ErrorNote message={form.error} />}
+        <button className="primary-button" disabled={form.busy}>
+          {form.busy ? busyLabel(COPY.changePassword.submitVerb) : COPY.changePassword.submit}
         </button>
       </form>
     </Shell>
   );
 }
 
+/** 企业要求二次验证但账号尚未绑定：闸门只放行绑定接口，因此只能在这里完成绑定。 */
 export function MobileMfaBind({ onDone }: { onDone: () => void }) {
   const [secret, setSecret] = useState('');
+  const [otpauth, setOtpauth] = useState('');
   const [code, setCode] = useState('');
   const [codes, setCodes] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const enroll = useAuthSubmit({
+    run: async () => {
+      const result = await api.enrollTotp();
+      setSecret(result.secret);
+      setOtpauth(result.otpauth);
+    },
+  });
+  const confirm = useAuthSubmit({
+    validate: () => (code.trim().length < oneTimeCodeField.maxLength ? COPY.mfa.codeRequired : ''),
+    run: async () => {
+      setCodes((await api.confirmTotp(code.trim())).recoveryCodes);
+    },
+  });
+  const { copied, copy } = useCopy();
+  const error = enroll.error || confirm.error;
   return (
-    <Shell title="绑定二次验证" description="所在企业要求登录时进行二次验证。">
+    <Shell title={COPY.mfa.title} description={COPY.mfa.hint}>
       {!secret && (
-        <button
-          className="primary-button"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setError('');
-            try {
-              setSecret((await api.enrollTotp()).secret);
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {busy ? '正在获取…' : '获取绑定密钥'}
+        <button className="primary-button" disabled={enroll.busy} onClick={() => void enroll.submit()}>
+          {enroll.busy ? busyLabel(COPY.mfa.enrollVerb) : COPY.mfa.enroll}
         </button>
       )}
       {secret && !codes.length && (
-        <form
-          className="mobile-form"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setBusy(true);
-            setError('');
-            try {
-              setCodes((await api.confirmTotp(code.trim())).recoveryCodes);
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
+        <form className="mobile-form" onSubmit={confirm.submit}>
           <p className="notice" style={{ wordBreak: 'break-all', fontFamily: 'monospace' }}>
             {secret}
           </p>
+          <button type="button" className="text-action" onClick={() => void copy(secret)}>
+            {copied ? COPY.mfa.copiedSecret : COPY.mfa.copySecret}
+          </button>
+          {otpauth && (
+            <p className="notice" style={{ wordBreak: 'break-all' }}>
+              {COPY.mfa.otpauthHint(otpauth)}
+            </p>
+          )}
           <label>
-            验证器中的 6 位验证码
-            <input
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              required
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-            />
+            {COPY.mfa.codeLabel}
+            <input {...oneTimeCodeField} value={code} onChange={(e) => setCode(e.target.value)} />
           </label>
-          <button className="primary-button" disabled={busy}>
-            {busy ? '正在确认…' : '完成绑定'}
+          <button className="primary-button" disabled={confirm.busy}>
+            {confirm.busy ? busyLabel(COPY.mfa.confirmVerb) : COPY.mfa.confirm}
           </button>
         </form>
       )}
       {codes.length > 0 && (
         <>
           <p className="notice">
-            恢复码只显示这一次，请保存在安全位置：
+            {COPY.mfa.recoveryTitle}
             <br />
             <span style={{ whiteSpace: 'pre-wrap' }}>{codes.join('\n')}</span>
           </p>
+          <button type="button" className="text-action" onClick={() => void copy(codes.join('\n'))}>
+            {COPY.mfa.copyRecovery}
+          </button>
           <button className="primary-button" onClick={onDone}>
-            我已保存，继续学习
+            {COPY.mfa.doneLearner}
           </button>
         </>
       )}
-      {error && (
-        <div role="alert" className="mobile-error">
-          {error}
-        </div>
-      )}
+      {error && <ErrorNote message={error} />}
     </Shell>
   );
 }
