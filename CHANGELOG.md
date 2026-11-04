@@ -10,7 +10,17 @@
 - 限流键：`limitKey()` 原先写作 `req.cookies?.a || req.cookies?.b || req.headers['x-ola-client'] === 'learner' ? ... : undefined`，`||` 优先于三元，学员端请求头形同不存在，且与 `authenticate()` 各挑各的 Cookie。抽出 `sessionTokenCandidate()` 与 `isSessionToken()` 到 `backend/src/auth/sessions.ts`，两处共用同一枚令牌与同一个格式尺子；`x-ola-client: learner` 只认 `ola_learner_session`、管理端会话访问 `/api/learn/` 仍可通行，与认证侧行为一致。已在 `backend/README.md` 新增「限流键」一节记录仍存在的绕过路径（合法格式随机 Cookie 换新桶）与彻底关闭所需的改造。
 - 组织越权护栏：`requireTenant()` 在 URL 不含 `:tenantId` 时直接返回原 actor，等于把「新路由忘了写组织参数」静默降级成「按会话租户放行」。实测仓内全部租户级路由前缀都带 `:tenantId`，因此改为抛 `500 TENANT_SCOPE_MISSING`，把这类问题变成写错就可见，而不是等越权。
 - CI 与文档入库：`.github/workflows/verify.yml`（verify / PostgreSQL 集成 / 条件 e2e / 四镜像构建四个 job）、`playwright.config.ts`、`eslint.config.mjs`、`.prettierrc.json`、`scripts/`、`docs/{COMMERCIAL_PLAN,SLO,P6_DEPLOYMENT_RUN,EXPLAIN_ANALYZE}.md`、`e2e/` 与 P0–P5 新增的后端模块、迁移 009–015、测试文件此前全部只在本地未纳入版本库；本轮随其余改动分批提交，CI 第一次真正开始保护这个仓库。
-- 验证：`pnpm --filter ola-training-backend test` 由 95 项增至 **104 项全绿**（新增 `tests/{rate-limit-key,tenant-scope}.test.ts` 9 例，并在 `p0-acceptance.test.ts` 断言首启组织与成员关系、在 `organizations.test.ts` 断言停放租户不可搜索与不可申请）；`pnpm lint`、后端 `tsc --noEmit`、`pnpm build`（OpenMAIC 四包 + 后端 + 三端）全部通过。根 `pnpm verify` 测试基线重定为 **242 项**（后端 104、管理端 19、PC 学员端 11、共享课堂 25、H5 36、管理端 UI 25、PC 学员端 UI 22），此前文档写的 86/223 是旧值。`pnpm test:e2e` 需要三前端与带 `learner@ola.local` 账号的本地 `backend/data`，本轮未重跑，CI 的 `e2e` job 会在合入 main 后执行。
+- 验证：`pnpm --filter ola-training-backend test` 由 95 项增至 **104 项全绿**（新增 `tests/{rate-limit-key,tenant-scope}.test.ts` 9 例，并在 `p0-acceptance.test.ts` 断言首启组织与成员关系、在 `organizations.test.ts` 断言停放租户不可搜索与不可申请）；`pnpm lint`、后端 `tsc --noEmit`、`pnpm build`（OpenMAIC 四包 + 后端 + 三端）全部通过。根 `pnpm verify` 测试基线重定为 **242 项**（后端 104、管理端 19、PC 学员端 11、共享课堂 25、H5 36、管理端 UI 25、PC 学员端 UI 22），此前文档写的 86/223 是旧值。`pnpm test:e2e` 需要三前端与带 `learner@ola.local` 账号的本地 `backend/data`，本轮未重跑；该前提与 CI 触发条件见本节末尾与 [端到端验收说明](docs/E2E.md)。
+
+## 2026-11-04（第二批）— e2e 凭据出库、类型检查补位与 CI 触发修正
+
+- **凭据泄露修正（需要轮换）**：`e2e/lib/api.ts` 此前硬编码 `admin@ola.local` / `learner@ola.local` 的口令，实测这两个值与本机 `backend/data/bootstrap-credentials.txt`、`learner-demo-credentials.txt` 完全一致，即真实首启管理员口令被写进了受版本控制的文件（随上一批提交进入本地 git 历史，尚未推送）。现改为仅从 `E2E_ADMIN_EMAIL`/`E2E_ADMIN_PASSWORD`/`E2E_LEARNER_PASSWORD` 读取，仓库内不留任何真实口令；缺失时 `signedIn()` 直接抛出可读错误而不是拿到 401。**该口令应视为已泄露并在环境内轮换**；两个凭据 txt 是早期演示播种的残留，当前代码既不写也不读（`git grep` 与 `p0-acceptance.test.ts` 的反向断言均可证），可直接删除。
+- **e2e 前置条件文档化**：新增 [docs/E2E.md](docs/E2E.md)，写明必须有已播种的管理员账号、`provisionLearner()` 从 `backend/data/outbox` 读邀请邮件因而会改动本机数据、以及 CI 干净 checkout 无法直接跑 e2e 的原因。
+- **`pnpm test:e2e` 自举**：`playwright.config.ts` 的 `webServer` 之前只拉起三端 Vite，后端 4190 需要手工启动，现在补上后端项（健康探测 `GET /api/health`，`reuseExistingServer` 保持复用已在跑的实例）。
+- **e2e 纳入静态检查**：`e2e/` 与 `playwright.config.ts` 此前既不在 ESLint 范围也没有 tsconfig，属于「改了也不报错」的死角。新增 `tsconfig.e2e.json` + `pnpm run typecheck:e2e`，并把该步骤接进 `verify` 与 `test:e2e`；`lint` 脚本增加 `e2e` 目录。根 `devDependencies` 补 `typescript@^5.9.3`（原先 `tsc` 只是被动存在于 `node_modules/.bin`，CI 的 `--frozen-lockfile` 安装不保证提供它）。
+- **顺带修掉的两个真实缺陷**：`e2e/lib/api.ts` 的 `createCourse()` 里 `kind` 被写了两次（`TS2783`，字面量随即被 `...input` 覆盖）；`e2e/authoring.spec.ts` 轮询循环里的 `detail` 是只写变量（`no-useless-assignment`），改为循环内 `const`。
+- **CI 触发条件修正**：`verify.yml` 的 `e2e` job 原先 `github.ref == 'refs/heads/main' || label(e2e)`，即每次合入 main 都会跑；但 CI 是干净 checkout，没有播种好的管理员账号，该 job 必然红灯。改为仅 `e2e` 标签触发，并在注释与 `docs/E2E.md` 说明补齐全局 setup 后才可常驻。
+- 验证：`pnpm run lint`（含 e2e）通过，`pnpm run typecheck:e2e` 通过，`node scripts/check-format.mjs` 全绿，`verify.yml` YAML 解析通过且 4 个 job 结构不变，`pnpm install --frozen-lockfile` 在新 lockfile 下「Already up to date」。本轮未执行 `pnpm test:e2e`：需要真实管理员口令与可改动的本地数据目录，属使用方决定。
 
 ## 2026-10-27 — P6 交付验收基线（`docs/COMMERCIAL_PLAN.md` P6）
 

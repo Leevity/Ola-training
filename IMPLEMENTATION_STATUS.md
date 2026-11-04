@@ -30,10 +30,11 @@
 5. **真实验证边界**：真实云模型与真实语音供应商的输出、外部 App 宿主、真实 IdP 联调都需要部署方提供密钥/设备/测试租户后才能签字，代码与夹具已完成。
 6. **限流的账号额度可被绕开**：`onRequest` 阶段无法确认令牌是否对应有效会话，自带合法格式随机 Cookie 的请求能换到新桶。全局限流因此只挡误操作，不挡蓄意刷量；关掉它需要把全局键退回纯 IP，并在 `authenticate()` 之后按 `req.actor` 追加账号额度。详见 `backend/README.md` 的「限流键」一节。
 7. **两处结构性债务**：`OpenMAIC/` 是上游全量快照（3586 个跟踪文件，占仓库 93%，298MB），实际只消费 5 个包、上游改动仅 3 处 `[OLA PATCH]`；管理端处于新旧双轨（`admin/src/App.tsx` 的旧工作台与 `admin/src/prototype/pages/*` 的新组织工作台并存，三端各有一份 `auth-gates.tsx`）。两者都不影响当前功能，影响交付体积与后续演进，需要单独立项。
+8. **e2e 自动播种**：5 个 Playwright 场景依赖一个已存在的管理员账号，且学员链路要从 `backend/data/outbox` 读邀请邮件；演示数据删除后，干净 checkout 不再满足该前提，所以 `verify.yml` 的 `e2e` job 只按 `e2e` 标签触发。要让它在 CI 常驻，需要新增全局 setup（用 `BOOTSTRAP_ADMIN_*` 起后端、建管理员与学员）并配 CI 环境变量，见 [端到端验收说明](docs/E2E.md)。
 
 ## 验证基线
 
 - `pnpm verify` 串联 lint、格式检查、`build:maic`、三端与后端构建、全部测试。
-- 当前 `pnpm verify` 测试基线（2026-11-04 实测）：后端 104、管理端 19、PC 学员端 11、共享课堂 25、H5 36、管理端 UI 25、PC 学员端 UI 22，共 242 项；本轮 `pnpm lint` 与后端 `tsc --noEmit` 无告警。独立 `pnpm test:e2e` 另有 5 个 Playwright 场景，需在跑着的三前端 + `backend/data` 上执行，本轮未重跑，上一轮干净后端实跑 5/5。`test:integration` 与部署机 PostgreSQL/k6 实跑不计入本地 verify 基线。
+- 当前 `pnpm verify` 测试基线（2026-11-04 实测）：后端 104、管理端 19、PC 学员端 11、共享课堂 25、H5 36、管理端 UI 25、PC 学员端 UI 22，共 242 项；`pnpm verify`（lint → 格式 → `typecheck:e2e` → 构建 → 测试）退出码 0，`pnpm lint` 已覆盖 `e2e/`。独立 `pnpm test:e2e` 另有 5 个 Playwright 场景，前置条件由使用方决定：需要已播种的管理员账号（口令只从 `E2E_ADMIN_PASSWORD` 读取，仓库内不留）与可被写入的本地 `backend/data`（学员链路从 `backend/data/outbox` 读邀请邮件）。演示播种已删除，干净后端因此不再满足该前提；10-27 记录的「5/5」发生在播种仍在时，本轮不复现，`verify.yml` 的 `e2e` job 已改为仅 `e2e` 标签触发，见 [docs/E2E.md](docs/E2E.md)。`test:integration` 与部署机 PostgreSQL/k6 实跑不计入本地 verify 基线。
 - 体积：`admin/dist` 99 文件 / 5.86 MB（JS 31 文件 / 4.50 MB），`learner/dist` 103 文件 / 6.01 MB，死资源 0。
-- 格式检查：92 个文件受管，75 个存量文件跳过（改动前即未格式化）。
+- 格式检查：相对 `origin/main` 的全部改动共 148 个文件受管、77 个存量文件跳过（改动前即未格式化，保留 blame）。

@@ -94,10 +94,13 @@ jobs:
 
   # Playwright covers the flows that unit tests cannot: login and forced password
   # change, invitations, voice practice against a local fixture ASR/TTS, authoring
-  # pause/retry, exam submission and cross-device progress. Runs on main and on
-  # pull requests labelled `e2e` only.
+  # pause/retry, exam submission and cross-device progress.
+  # The specs sign in as an existing administrator (E2E_ADMIN_EMAIL/E2E_ADMIN_PASSWORD)
+  # and read the invite mail out of backend/data/outbox, so they need a seeded
+  # database. A clean CI checkout has none, therefore this job is label-triggered
+  # only; see docs/E2E.md for the local prerequisites.
   e2e:
-    if: github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'e2e')
+    if: contains(github.event.pull_request.labels.*.name, 'e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

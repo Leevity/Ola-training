@@ -75,6 +75,7 @@ ola-training/
 - 仓库卫生。29MB 的 PGlite 数据目录（含路径尾空格的 `backend/backend/data-acceptance `）此前不在忽略范围，`backend/` 根目录有 13 个 shell 误写产生的垃圾文件。现已加入 `.gitignore`（`**/data-acceptance/`、`**/persist/`、`backend/backend/`、`.plan/`、`tmp-*.txt`、`.trash-local-junk/`），垃圾文件移入 `.trash-local-junk/` 而非删除，未跟踪文件从 108 降到 94。
 - 新增 `.gitattributes`，为 109 个受控二进制显式标注 `binary`，`*.svg text eol=lf`（实测 45 个受控 SVG 无 CRLF）。
 - 文档口径对齐实测数字，并新增 `rate-limit-key.test.ts`（6 例）与 `tenant-scope.test.ts`（3 例），扩充 `p0-acceptance.test.ts` 与 `organizations.test.ts`。
+- e2e 凭据出库：`e2e/lib/api.ts` 原先硬编码的 `admin@ola.local` 口令与本机 `backend/data/bootstrap-credentials.txt` 完全一致，等于把真实首启管理员口令写进受版本控制的文件；现改为只从 `E2E_ADMIN_PASSWORD` 等环境变量读取，缺失时 `signedIn()` 明确报错。同时把 `e2e/` 纳入 ESLint 与新增的 `tsconfig.e2e.json` 类型检查（顺带暴露并修掉 `createCourse()` 的重复 `kind` 赋值与 `authoring.spec.ts` 的只写变量），给 `playwright.config.ts` 补上后端 `webServer`，并把 CI 的 `e2e` job 改为仅标签触发——干净 checkout 没有播种账号，原配置在 main 上必然红灯。运行前提见 `docs/E2E.md`。
 
 ## 6. 风险与技术债
 
@@ -90,6 +91,8 @@ ola-training/
 8. 管理端仍会对低权限角色显示部分按钮，服务端会拒绝越权，属于体验问题而非安全问题。
 9. 部门管理员只有本部门初始化视图，没有部门级编辑接口。
 10. 租户/组织双轨语义需要产品决策后才能收口（见第 4 节），无组织用户的兜底内容、模型路由与自动评分同样属于待决策项。
+11. 凭据轮换与本地历史。e2e 文件里的硬编码口令已在工作区移除，但引入它的那次提交仍留在**本地** git 历史中（`origin/main` 停在改动之前，尚未推送）。推送前应重写这批提交，且无论是否重写都要轮换该口令——它在磁盘上仍是有效凭据。
+12. 磁盘上的双重历史。除根 `.git` 113MB 外，`OpenMAIC/.git` 仍保留 166MB 的上游历史（HEAD 与 `shared/openmaic-baseline.json` 记录的 `ecb940c1` 一致，另有 29 项未提交改动即本地补丁），而根仓库同时又逐文件跟踪了这 3586 个快照文件；`audit/` 另有 51MB 已被忽略。体积本身可由第 1 项的除内置化一并解决。
 
 ## 7. 本地启动入口
 

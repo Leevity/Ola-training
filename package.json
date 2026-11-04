@@ -12,6 +12,7 @@
     "@types/node": "^22.0.0",
     "eslint": "^10.13.0",
     "prettier": "^3.9.10",
+    "typescript": "^5.9.3",
     "typescript-eslint": "^8.72.0"
   },
   "scripts": {
@@ -21,9 +22,10 @@
     "test:admin-ui": "pnpm --dir packages/classroom-ui exec tsx --tsconfig ../../admin/tsconfig.json --test ../../admin/ui-tests/*.test.mjs",
     "test:learner-ui": "pnpm --dir packages/classroom-ui exec tsx --tsconfig ../../learner/tsconfig.json --test ../../learner/ui-tests/*.test.mjs",
     "test:integration": "node scripts/run-integration.mjs",
-    "test:e2e": "playwright test",
-    "lint": "eslint backend/src admin/src learner/src frontend/src packages/classroom-ui/src packages/learner-client/src shared scripts",
+    "test:e2e": "pnpm run typecheck:e2e && playwright test",
+    "typecheck:e2e": "tsc -p tsconfig.e2e.json",
+    "lint": "eslint backend/src admin/src learner/src frontend/src packages/classroom-ui/src packages/learner-client/src shared scripts e2e",
     "format:check": "node scripts/check-format.mjs",
-    "verify": "pnpm run lint && pnpm run format:check && pnpm run build && pnpm run test"
+    "verify": "pnpm run lint && pnpm run format:check && pnpm run typecheck:e2e && pnpm run build && pnpm run test"
   }
 }

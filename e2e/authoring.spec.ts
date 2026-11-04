@@ -26,10 +26,9 @@ test('制课生成暂停后保留内容并重试', async ({ browser }) => {
     { 'idempotency-key': key },
   );
   let state = job.state;
-  let detail = job;
   for (let i = 0; i < 30 && !['paused', 'ready', 'awaiting_outline'].includes(state); i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    detail = await call(admin, `/tenants/${admin.user.tenantId}/authoring/jobs/${job.id}`);
+    const detail = await call(admin, `/tenants/${admin.user.tenantId}/authoring/jobs/${job.id}`);
     state = detail.state;
   }
   expect(['paused', 'ready', 'awaiting_outline']).toContain(state);

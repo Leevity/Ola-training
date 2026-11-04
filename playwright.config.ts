@@ -19,6 +19,12 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
+      command: 'pnpm --dir backend dev',
+      url: 'http://127.0.0.1:4190/api/health',
+      reuseExistingServer: true,
+      timeout: 60_000,
+    },
+    {
       command: 'pnpm --dir admin dev',
       url: 'http://127.0.0.1:4180',
       reuseExistingServer: true,
