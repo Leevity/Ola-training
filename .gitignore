@@ -19,6 +19,18 @@ audit/
 **/playwright-report/
 **/blob-report/
 **/*.log
+
+# 本地数据库簇：PGlite/验收数据目录（`**/data/` 只覆盖名为 data 的目录，
+# 实测 `backend/data-acceptance/` 与误建的 `backend/backend/` 不在其内，
+# `git add -A` 会把 29MB 的 postgres 数据页连同账号哈希一起提交）。
+**/data-acceptance/
+**/persist/
+backend/backend/
+
+# 临时草稿：Agent 计划稿、调试输出与待清理的误生成文件
+.plan/
+tmp-*.txt
+.trash-local-junk/
 **/.DS_Store
 **/Thumbs.db
 **/.env.*

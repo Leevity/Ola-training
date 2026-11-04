@@ -1,0 +1,57 @@
+{
+  "admin/src/App.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 6
+    }
+  },
+  "backend/src/assistant-learning.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "backend/src/course-assets.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "backend/src/data-lock.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  "frontend/src/app-bridge.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "frontend/src/portal.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "learner/src/App.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 4
+    }
+  },
+  "learner/src/pages.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 11
+    }
+  },
+  "packages/classroom-ui/src/assistant.tsx": {
+    "@typescript-eslint/no-unused-expressions": {
+      "count": 1
+    }
+  },
+  "packages/learner-client/src/download.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "shared/learner-navigation.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  }
+}
