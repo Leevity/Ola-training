@@ -35,10 +35,19 @@ const sign = (config: Config, payload: Payload) => {
 };
 
 function verify(config: Config, token: string): Payload {
-  const [body, mac] = token.split('.');
+  // base64url 的字母表里没有 `.`，所以 `<payload>.<mac>` 恰好两段。用解构取前两段的话，
+  // 后面多出来的一段会被静默丢掉，`/api/widget/<有效 token>.<任意后缀>` 照样通过验签——
+  // 同一个访问权限于是有无限种 URL 写法，看起来「改链接就会被拒」而其实不会。
+  const parts = token.split('.');
+  if (parts.length !== 2) throw bad('互动组件链接无效');
+  const [body, mac] = parts;
   if (!body || !mac) throw bad('互动组件链接无效');
   const expected = createHmac('sha256', key(config)).update(body).digest();
   const actual = Buffer.from(mac, 'base64url');
+  // 只接受规范编码的 mac。base64url 解码会丢掉最后一个字符的低 2 位，所以 `...A`、`...B`、
+  // `...C`、`...D` 解出的是同一串字节：不要求规范形式的话，一个有效签名就有四种写法，
+  // 「改一个字符就必须被拒绝」这条断言也变成约 1/4 概率的掷骰子（ops.test.ts 曾在此偶发红灯）。
+  if (actual.toString('base64url') !== mac) throw bad('互动组件链接无效');
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw bad('互动组件链接无效');
   const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Payload;
   if (!payload?.e || payload.e < Date.now()) throw bad('互动组件链接已过期，请重新打开课时');

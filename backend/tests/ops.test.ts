@@ -212,12 +212,33 @@ test('互动组件 token：服务端出 HTML、独立 CSP、越权与过期被�
   assert.match(html.body, /ola-widget-height/);
 
   // 篡改签名、改成非互动场景、过期都必须拒绝。
-  const tampered = await call(
-    null,
-    'GET',
-    url.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')),
+  // 这里翻的是 mac 的**第一个**字符而不是最后一个：base64url 解码会丢掉末位字符的低 2 位，
+  // `...A`/`...B` 解出同一串字节，改末位在约 1/4 的签名上根本改不出差别（上一轮 CI 就是这样
+  // 偶发地红在这条断言上）。末位的等价写法由 `verify()` 的规范编码检查单独拒绝，见下面两例。
+  const macOf = (link: string) => link.slice(link.lastIndexOf('.') + 1);
+  const flipFirst = (link: string) => {
+    const head = link.slice(0, link.lastIndexOf('.') + 1);
+    const mac = macOf(link);
+    return `${head}${mac[0] === 'A' ? 'B' : 'A'}${mac.slice(1)}`;
+  };
+  const tampered = await call(null, 'GET', flipFirst(url));
+  assert.equal(tampered.statusCode, 400, String(tampered.statusCode));
+  // 追加一段：解构取前两段的话它会被静默丢掉，同一个 token 就有了无限种 URL 写法。
+  const suffixed = await call(null, 'GET', `${url}.deadbeef`);
+  assert.equal(suffixed.statusCode, 400, String(suffixed.statusCode));
+  // 末位等价写法：与规范 mac 解出完全相同的字节，却必须被拒——否则「签名被改过」这件事
+  // 在日志与缓存键上是看不出来的。
+  const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const lastIndex = ALPHABET.indexOf(macOf(url).slice(-1));
+  const nonCanonical = `${url.slice(0, -1)}${ALPHABET[Math.floor(lastIndex / 4) * 4 + (((lastIndex % 4) + 1) % 4)]}`;
+  assert.equal(
+    Buffer.from(macOf(nonCanonical), 'base64url').equals(Buffer.from(macOf(url), 'base64url')),
+    true,
+    '构造用例失败：末位换字符必须解出同一串字节',
   );
-  assert.ok([400, 404].includes(tampered.statusCode), String(tampered.statusCode));
+  assert.notEqual(nonCanonical, url);
+  const rewritten = await call(null, 'GET', nonCanonical);
+  assert.equal(rewritten.statusCode, 400, String(rewritten.statusCode));
   const wrongScene = await call(null, 'GET', url.replace(/\.[^.]+$/, '.deadbeef'));
   assert.ok([400, 404].includes(wrongScene.statusCode), String(wrongScene.statusCode));
 
