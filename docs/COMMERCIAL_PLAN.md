@@ -575,6 +575,8 @@ frame-ancestors 'self';
 - **`/api/widget/:token` 必须加进 `backend/src/auth.ts:35` 的 preHandler 白名单**（与 6.1 的匿名路由同批登记），否则它会被 `authenticate()` 拦成 401——这是本方案唯一的接线陷阱：token 就是鉴权本身，路由内不能再要求 Cookie。该路由还需单独配限流（60/min/IP）与 `Content-Type: text/html; charset=utf-8`。
 - 发布快照里的场景 HTML 本身仍是静态内容，token 只证明"当前用户已通过服务端鉴权读取该版本"，不泄露其他租户数据（token 内含 tenantId，且签名密钥不出服务端）。
 
+**落地状态（11-05）**：上面这套 token 方案与「服务端出 HTML + 独立 CSP」已实现，且 `Widget` 拿不到 token 时仍会退回 `srcDoc`（`packages/classroom-ui/src/widget.tsx` 的 `srcDoc` 分支未删），这一条与「不退回 `srcDoc`」的计划不一致，是转强制前必须收掉的口子——srcdoc 文档继承父页面策略，父页面一旦强制，降级分支里的组件脚本必被拦。本节的指令草案另有两处已过时：实际策略多了 `script-src-attr 'none'`（事件处理器属性不随样式一起放行）与 `report-uri /api/csp-report`，权威定义在 `backend/src/csp.ts`，三端 nginx 的文档块按 `pageCspPolicy()` 逐字符下发（由 `backend/tests/csp.test.ts` 比对）。另外核实：组件正文自带内联脚本，所以**组件文档那份** `script-src 'unsafe-inline'` 不是过渡状态而是保留项——CSP 里只要出现 nonce 或 hash，`'unsafe-inline'` 就整体失效，给自家高度上报脚本加 nonce 等于把所有组件脚本一起拦掉；该文档的实际防线是不透明源 + `default-src 'none'` + `connect-src 'none'`。
+
 ### 7.4 反向代理
 
 三端 `nginx.conf` 统一补齐：

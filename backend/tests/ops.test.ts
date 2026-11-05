@@ -10,6 +10,8 @@ import { testDatabase, type TestDatabase } from './support/database.ts';
 import { initialize } from '../src/bootstrap.ts';
 import { buildApp } from '../src/app.ts';
 import type { Config } from '../src/config.ts';
+import { cspDirectives, pageCspPolicy } from '../src/csp.ts';
+import { widgetCsp } from '../../shared/widget-frame.ts';
 import { seedDatabase as seedFixture } from './fixtures/seed.ts';
 
 const password = 'Ops-Test-Only!2026';
@@ -125,6 +127,16 @@ test('CSP 与安全头生效，report-only 与强制模式只差一个响应头�
   assert.equal(secured.headers['x-content-type-options'], 'nosniff');
   // 互动组件改为服务端出 HTML，父页面必须允许同源 frame。
   assert.match(policy, /frame-src 'self'/);
+  // 指令表与文档页共用一份；差别只在 API 响应不收违规报告。
+  assert.doesNotMatch(policy, /report-uri/);
+  // helmet 会按自己的顺序输出并补默认项，所以这里比的是「表里的每一条都在」，不是整串相等。
+  for (const [name, sources] of Object.entries(cspDirectives()))
+    assert.ok(policy.includes(`${name} ${sources.join(' ')}`), `helmet 没按表下发 ${name}`);
+  assert.doesNotMatch(
+    pageCspPolicy(),
+    /upgrade-insecure-requests/,
+    '文档页不能带它：内网 http 部署一转强制就整站白屏',
+  );
 });
 
 test('互动组件 token：服务端出 HTML、独立 CSP、越权与过期被拒绝', async () => {
@@ -182,7 +194,20 @@ test('互动组件 token：服务端出 HTML、独立 CSP、越权与过期被�
   const html = await call(null, 'GET', url);
   assert.equal(html.statusCode, 200, html.body);
   assert.equal(html.headers['content-type'], 'text/html; charset=utf-8');
-  assert.match(String(html.headers['content-security-policy']), /script-src 'unsafe-inline'/);
+  // 组件文档只应该有一份 CSP：helmet 在 onRequest 就写了全局头，不摘干净的话，
+  // `CSP_ENFORCE=1` 那天同一文档上会有两条生效策略取交集，组件脚本与高度上报一起被拦。
+  assert.equal(html.headers['content-security-policy-report-only'], undefined);
+  assert.equal(typeof html.headers['content-security-policy'], 'string');
+  assert.equal(String(html.headers['content-security-policy']), widgetCsp());
+  assert.match(widgetCsp(), /script-src 'unsafe-inline'/);
+  assert.match(widgetCsp(), /connect-src 'none'/);
+  // meta 与响应头同源：两份策略出自同一个函数，改一处不会漏另一处。
+  assert.match(
+    html.body,
+    new RegExp(
+      `http-equiv="Content-Security-Policy" content="${widgetCsp().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`,
+    ),
+  );
   assert.match(html.body, /<button>点我<\/button>/);
   assert.match(html.body, /ola-widget-height/);
 
@@ -249,6 +274,150 @@ test('前端渲染异常匿名上报：无需会话，只收白名单字段且�
   } finally {
     app.log.error = captured;
   }
+});
+
+test('CSP 违规上报：匿名可调、两种格式都收、只落日志且带进指标', async () => {
+  const logged: unknown[] = [];
+  const captured = app.log.warn.bind(app.log) as (context: unknown, message?: string) => void;
+  app.log.warn = ((context: unknown, message?: string) => {
+    logged.push({ context, message });
+    return captured(context, message);
+  }) as typeof app.log.warn;
+  // 这一串单独占一个 IP：下面的限流用例会把这个桶打满，不能污染其他用例。
+  const ip = '198.51.100.77';
+  const report = (
+    body: unknown,
+    type = 'application/csp-report',
+    address = ip,
+    headers: Record<string, string> = {},
+  ) => call(null, 'POST', '/api/csp-report', body, { 'content-type': type, ...headers }, address);
+  try {
+    // 浏览器发的是 application/csp-report，不在 Fastify 内建 JSON 解析里；没登记解析器这里是 415。
+    const legacy = await report(
+      JSON.stringify({
+        'csp-report': {
+          'document-uri': 'https://admin.example.com/#/courses',
+          'effective-directive': "script-src 'self'",
+          'blocked-url': 'https://evil.example.com/x.js',
+          'original-policy': 'script-src https://evil.example.com/secret-page-token',
+          sample: '<script>偷一段课件正文</script>',
+        },
+      }),
+    );
+    assert.equal(legacy.statusCode, 204, legacy.body);
+    assert.equal(legacy.body, '');
+    // 不带 Cookie 也能上报：报告常常就发生在登录页与会话失效后。
+    assert.equal(logged.length, 1);
+    const entry = (logged[0] as { context: { cspViolations: Record<string, unknown>[] } }).context
+      .cspViolations[0];
+    assert.equal(entry.directive, 'script-src');
+    assert.equal(entry.blockedUrl, 'https://evil.example.com/x.js');
+    // 策略与正文片段都不留全份：original-policy 根本不进日志，sample 压成一行。
+    assert.deepEqual(Object.keys(entry).sort(), ['blockedUrl', 'directive', 'documentUri', 'sample']);
+    assert.doesNotMatch(JSON.stringify(logged[0]), /secret-page-token/);
+
+    // Reporting API：数组 + 驼峰键名，将来浏览器换格式不能静默丢报告。
+    const batch = await report(
+      JSON.stringify([
+        {
+          type: 'csp-violation',
+          body: { documentURL: 'https://a.example.com/', effectiveDirective: 'connect-src' },
+        },
+        { type: 'deprecation', body: { effectiveDirective: 'script-src' } },
+      ]),
+      'application/reports+json',
+    );
+    assert.equal(batch.statusCode, 204, batch.body);
+    assert.equal((logged[1] as { context: { cspViolations: unknown[] } }).context.cspViolations.length, 1);
+
+    // 组件文档的地址就是签名 token，不能进日志。
+    const widgetUrl = await report(
+      JSON.stringify({
+        'csp-report': {
+          'document-uri': 'https://api.example.com/api/widget/aaa.bbb',
+          'effective-directive': 'script-src',
+        },
+      }),
+    );
+    assert.equal(widgetUrl.statusCode, 204, widgetUrl.body);
+    assert.match(JSON.stringify(logged[2]), /\/api\/widget\/\[redacted\]/);
+    assert.doesNotMatch(JSON.stringify(logged[2]), /aaa\.bbb/);
+
+    assert.equal(
+      (await report(JSON.stringify({ 'csp-report': { 'effective-directive': 'made-up-src' } }))).statusCode,
+      400,
+    );
+    assert.equal((await report('not json at all')).statusCode, 400);
+    assert.equal((await report(JSON.stringify({}))).statusCode, 400);
+    // 组件文档在 `sandbox="allow-scripts"` 的不透明源里，它的报告只会带 `Origin: null`。
+    // 这一条不能按跨站拦掉：否则指标永远为零，而真实原因是报告被 Origin 白名单吃了。
+    const opaque = await report(
+      JSON.stringify({
+        'csp-report': {
+          'document-uri': 'https://a.example.com/api/widget/x.y',
+          'effective-directive': 'media-src',
+        },
+      }),
+      'application/csp-report',
+      ip,
+      { origin: 'null' },
+    );
+    assert.equal(opaque.statusCode, 204, opaque.body);
+    // 陌生源仍然拒绝，登录也一样：Origin 白名单防的是登录 CSRF，不因上报口而放宽。
+    const stranger = await report(
+      JSON.stringify({ 'csp-report': { 'effective-directive': 'media-src' } }),
+      'application/csp-report',
+      ip,
+      { origin: 'https://evil.example' },
+    );
+    assert.equal(stranger.statusCode, 403, stranger.body);
+    const loginFromNull = await call(
+      null,
+      'POST',
+      '/api/auth/login',
+      { email: 'ops-learner@test.local', password: 'x' },
+      { origin: 'null' },
+    );
+    assert.equal(loginFromNull.statusCode, 403, loginFromNull.body);
+    // 64KB 上限：报告本身几百字节，超出的只可能是有人在拿它当外发通道。
+    const huge = await report(
+      JSON.stringify({
+        'csp-report': { 'effective-directive': 'script-src', sample: 'x'.repeat(70 * 1024) },
+      }),
+    );
+    assert.equal(huge.statusCode, 413, huge.body);
+
+    const metrics = await call(
+      null,
+      'GET',
+      '/api/metrics',
+      undefined,
+      { 'x-metrics-token': 'metrics-test-token' },
+      ip,
+    );
+    assert.equal(metrics.statusCode, 200, metrics.body);
+    // 转强制的唯一判据是这张表，不是「感觉没问题」。
+    assert.match(metrics.body, /ola_csp_violations_total\{directive="script-src"\} 2/);
+    assert.match(metrics.body, /ola_csp_violations_total\{directive="connect-src"\} 1/);
+  } finally {
+    app.log.warn = captured;
+  }
+  // 违规风暴：这一层按 IP 限，超过 60 条/分钟就拒绝，避免上报口本身变成放大点。
+  const flood = JSON.stringify({ 'csp-report': { 'effective-directive': 'img-src' } });
+  let accepted = 0;
+  let blocked = 0;
+  for (let i = 0; i < 60; i += 1) {
+    const res = await report(flood);
+    if (res.statusCode === 429) {
+      blocked = 429;
+      break;
+    }
+    assert.equal(res.statusCode, 204, res.body);
+    accepted += 1;
+  }
+  assert.equal(blocked, 429, '上报口没有按 IP 限流');
+  // 每分钟最多 60 次：前面已有 7 次（4 次故意失败），所以这里必然少于 60 次才撞墙。
+  assert.ok(accepted <= 60 && accepted > 45, `实际接受 ${accepted} 次`);
 });
 
 test('就绪与指标接口：未授权 401、带令牌可解析、就绪在库可用时 200', async () => {

@@ -5,12 +5,16 @@
  * 用精确路径或固定前缀，**不要**用 `startsWith('/api/auth/')` 一把梭：
  * 那会顺带放行 `/api/auth/me`、`/api/auth/password`、`/api/auth/sessions`。
  */
+import { CSP_REPORT_PATH } from '../csp.ts';
+
 const EXACT = new Set([
   '/api/health',
   '/api/ready',
   '/api/metrics',
   // 渲染异常多发生在登录前或会话失效后，带上 Cookie 校验只会让上报本身失败。
   '/api/client-error',
+  // CSP 报告由浏览器自己发，不带 Cookie 也不带 CSRF 头；它只落日志，字段是白名单化的。
+  CSP_REPORT_PATH,
   '/api/auth/login',
   '/api/auth/login/totp',
   '/api/auth/forgot-password',
@@ -31,6 +35,18 @@ const PREFIX = [
 
 export const isAnonymousPath = (path: string) =>
   EXACT.has(path) || PREFIX.some((prefix) => path.startsWith(prefix));
+
+/**
+ * 允许 `Origin: null` 的匿名上报口。
+ *
+ * 互动组件文档开在 `sandbox="allow-scripts"`（不带 `allow-same-origin`）里，它的源是不透明的，
+ * 浏览器为它发的 CSP 报告就带 `Origin: null`。那是这份文档本来的样子，不是跨站信号；这个路径
+ * 匿名、只落日志、且已被体积与限流约束，放行它不给任何人新权限。反过来，Origin 白名单把它吃掉
+ * 会留下最难查的一种假象：运维看着零违规，实际上报告全被 403 拦在门口。
+ *
+ * 只对精确路径放行，登录一类匿名写接口仍然只认配置里的三个源——它们需要 Origin 白名单来防登录 CSRF。
+ */
+export const acceptsNullOrigin = (path: string) => path === CSP_REPORT_PATH;
 
 /** 强制改密期间仍必须可用的接口：漏掉 logout 会让用户「不能改密也不能退出」。 */
 const PASSWORD_CHANGE_ALLOWED = new Set([

@@ -17,6 +17,7 @@ import {
   startSession,
 } from './auth/sessions.ts';
 import {
+  acceptsNullOrigin,
   allowedWhileMfaRequired,
   allowedWhilePasswordChangeRequired,
   isAnonymousPath,
@@ -215,9 +216,13 @@ export async function registerAuth(app: FastifyInstance, db: Database, config: C
       req.method !== 'GET' &&
       req.method !== 'HEAD' &&
       req.headers.origin &&
-      ![config.origin, config.learnerOrigin, config.mobileOrigin, ...(config.allowedOrigins || [])].includes(
-        req.headers.origin,
-      )
+      ![
+        config.origin,
+        config.learnerOrigin,
+        config.mobileOrigin,
+        ...(config.allowedOrigins || []),
+        ...(acceptsNullOrigin(path) ? ['null'] : []),
+      ].includes(req.headers.origin)
     )
       throw new HttpError(403, 'ORIGIN_REFUSED', '请求来源不被允许');
     if (isAnonymousPath(path)) return;

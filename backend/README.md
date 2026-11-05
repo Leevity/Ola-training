@@ -69,6 +69,7 @@ PC 学员端已在 `learner/` 实现并接入。新增 `/api/learn/overview`、�
 | GET `/api/health`                                                                             | 数据库健康检查；另回存储、邮件渠道、`trustProxy`、两层限流配额与签名密钥指纹                              |
 | GET `/api/ready`、`/api/metrics`                                                              | 就绪探针（只回 `{ready}`）与 Prometheus 文本指标；`/api/metrics` 需 `x-metrics-token`，未配置时仅私有网段 |
 | GET `/api/widget/:token`                                                                      | 互动组件 HTML，5 分钟 HMAC 令牌即鉴权，带独立 CSP                                                         |
+| POST `/api/csp-report`                                                                        | CSP 违规上报，匿名可调、只落日志                                                                          |
 | GET `/api/auth/me`；POST `/api/auth/logout`、`switch-tenant`、`password`                      | 会话、退出、切换企业、改密（改密后全部会话失效）                                                          |
 | POST `/api/platform/tenants`                                                                  | 平台开通企业                                                                                              |
 | GET/POST `/api/tenants/:tenantId/courses`；GET/PUT `courses/:id`                              | 课程列表、创建、读取、更新                                                                                |
@@ -86,6 +87,14 @@ PC 学员端已在 `learner/` 实现并接入。新增 `/api/learn/overview`、�
 | GET `/api/tenants/:tenantId/exam-attempts`、`training` 及各自 `/:id`；POST 各自 `/:id/review` | 管理员查询、详情与人工评价（列表支持 status/limit/offset）                                                |
 
 表中未写完整前缀的管理接口均属于 `/api/tenants/:tenantId/`；答案与训练子接口均接在对应 `:id` 后。准确字段校验见 `src/schemas.ts`、`src/learning.ts`，可运行示例见 `tests/backend.test.ts`。错误返回 `code`、`message`；400 参数、401 登录、403 权限、404 资源、409 冲突、413 超限、503 AI 未配置。题库编辑/删除 UI、管理员密码重置与完整运营管理仍需后续扩展。
+
+## 内容安全策略与违规上报
+
+策略只有一份定义：`src/csp.ts` 的 `cspDirectives()`。它经两条路下发——后端 helmet 挂在 `/api/*`（`CSP_ENFORCE=1` 时由 Report-Only 转强制），以及三端 `nginx.conf` 文档块里那条逐字符来自 `pageCspPolicy()` 的 `Content-Security-Policy-Report-Only`。此前文档页其实一条策略都没有：helmet 只管得到接口响应，`index.html` 由 nginx 直出，所以 `CSP_ENFORCE` 在过去只是个名义开关。
+
+违规发到 `POST /api/csp-report`：匿名可调（报告常发生在登录前），同时认 `application/csp-report` 与 `application/reports+json` 两种格式，60 次/分钟与 64KB 上限，只落日志不入库，并按指令聚合为 `ola_csp_violations_total{directive}`。日志里 URL 只留协议+主机+路径，`/api/widget/<签名 token>` 整段脱敏，`original-policy` 与超长 `sample` 不进日志；未知指令名一律丢弃，既没有处置价值也挡住指标标签基数被灌爆。这个路径额外放行 `Origin: null`——互动组件文档开在 `sandbox="allow-scripts"` 的不透明源里，它的报告只会是这个值，拦掉只会留下「零违规」的假象；登录等匿名写接口仍只认配置里的三个源。
+
+互动组件页不用页面级策略：`/api/widget/:token` 发送前显式摘掉 helmet 写入的两份全局头，换成 `shared/widget-frame.ts` 的 `widgetCsp()`（响应头与文档内 `<meta>` 同源）。组件正文自带内联脚本，那份策略里的 `script-src 'unsafe-inline'` 是保留项，真正的防线是不透明源 + `default-src 'none'` + `connect-src 'none'`。转强制的四道前置条件见根目录 `PROJECT_ANALYSIS.md` 风险第 5 条。
 
 ## OpenMAIC 连接
 

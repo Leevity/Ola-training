@@ -8,7 +8,7 @@ import { requireContent, requireTenant } from './auth.ts';
 import { HttpError, bad, missing } from './errors.ts';
 import { id } from './schemas.ts';
 import { accessible } from './learning/course-access.ts';
-import { sandboxHtml } from '../../shared/widget-frame.ts';
+import { sandboxHtml, widgetCsp } from '../../shared/widget-frame.ts';
 
 /**
  * 互动组件是一次性 HTML。父页面把 CSP 收紧到 `script-src 'self'` 之后，`srcDoc` 里的
@@ -125,17 +125,20 @@ export async function registerWidgetRoutes(app: FastifyInstance, db: Database, c
       const token = String((req.params as { token: string }).token || '');
       // 路由参数长度由 Fastify 的 maxParamLength（512）兜底，这里直接验签。
       const html = await sceneHtml(db, verify(config, token));
+      // 组件文档必须跑自己的内联脚本，而它只能有一份策略。helmet 在 onRequest 就把全局策略
+      // 写进了响应头，所以这里要在发送前摘掉——否则一旦 `CSP_ENFORCE=1`，同一份文档会同时
+      // 生效两条策略（取交集），页面级的 `script-src 'self'` 会直接把组件脚本与高度上报一起
+      // 拦掉，看起来只是「互动区高度不对」，很难联想到 CSP。
+      reply.removeHeader('content-security-policy');
+      reply.removeHeader('content-security-policy-report-only');
       return (
         reply
           .header('content-type', 'text/html; charset=utf-8')
           .header('cache-control', 'private, max-age=300')
           .header('x-content-type-options', 'nosniff')
           .header('referrer-policy', 'no-referrer')
-          // 与 sandboxHtml 内的 meta 一致：互动组件只能用内联脚本与内联样式，禁止联网和表单。
-          .header(
-            'content-security-policy',
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'",
-          )
+          // 与 sandboxHtml 里的 meta 出自同一个函数：只可能有一份策略，不会改了一处漏了另一处。
+          .header('content-security-policy', widgetCsp())
           .send(sandboxHtml(html))
       );
     },

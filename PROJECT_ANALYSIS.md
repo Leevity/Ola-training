@@ -52,10 +52,10 @@ ola-training/
 
 | 范围                                                   | 结果                                                  |
 | ------------------------------------------------------ | ----------------------------------------------------- |
-| `backend` node:test                                    | 112 通过 / 0 失败                                     |
+| `backend` node:test                                    | 122 通过 / 0 失败                                     |
 | `admin` 19、`learner` 11、`frontend` 36                | 共 66 通过                                            |
 | `packages/classroom-ui` 35、admin-ui 25、learner-ui 26 | 共 86 通过（jsdom + React.act）                       |
-| 全部单元/集成测试                                      | 264 通过 / 0 失败                                     |
+| 全部单元/集成测试                                      | 274 通过 / 0 失败                                     |
 | `pnpm lint`                                            | 无告警                                                |
 | `pnpm build`（含后端 `tsc --noEmit`）                  | 退出码 0                                              |
 | `pnpm test:e2e`                                        | 本轮未运行（会写入本机 `backend/data`，且需三端常驻） |
@@ -79,15 +79,22 @@ ola-training/
 - 三端登录闸门收敛为单一实现。`auth-gates.tsx` 此前有三份（admin 453、learner 465、frontend 420 行，合计 1338 行），规则与文案各抄一遍且已分化：只有管理端拦得住重复提交，同一句「两次输入的新密码不一致」有三份措辞，邀请核对把请求写在 `useState(() => …)` 的渲染初值里（StrictMode 下同一枚令牌请求两遍、卸载后仍会写状态）。现在与视图无关的部分全部下沉到 `shared/auth-gates.ts`（一次性链接解析、口令长度与输入框属性、校验判定、全部可见文案）和 `@ola/classroom-ui/auth-form`（`useAuthSubmit` / `useLoadInfo` / `useCopy`），三端只保留各自的外壳与类名，分别降到 297／341／288 行；H5 与 PC 学员端因此同时拿到了重复提交保护、`autoComplete` 与长度约束、验证器密钥复制和 `otpauth` 链接。新增 `packages/classroom-ui/test/auth-gates.test.mjs`（10 例）既测契约与钩子行为，也反向扫描三份源码，禁止再出现第二份令牌正则、硬编码口令长度、复制的文案或塞进渲染初值的请求。
 - 组织归属口径收口为一份成员关系。`/api/auth/me` 的 `tenants` 原先只 `JOIN members`，`switch-tenant` 另写一条 `org_members UNION members` 且不看组织状态，`requireTenant` 又只看会话快照——同一账号会拿到「列表里没有却能切进去」「组织已停用还能切过去」这类自相矛盾的会话。现在三者统一走 `membershipsOf()`，可切换列表额外排除状态非 `active` 的组织；同时删掉 `switch-tenant` 里 `liveSession === false` 的硬拦：申请刚通过的创建者会话还停在停放租户，成员关系已成立却被拒绝切换，除了退出重登没有第二条路。写侧补齐 `admin.ts` 的 `saveMember()`，停用或降级老表成员时在同一事务同步 `org_members` 的角色与状态，两张表不再互为盲区。三端「没有可用组织」不再有第三种答案：新增 `shared/org-access.ts`（`canEnterWorkspace` + 未入组／组织不可用两套文案），PC 学员端与 H5 用 `NoOrganization`／`MobileNoOrganization` 空态取代空白的企业切换器，并且不再请求注定为空的 `overview`。护栏见 `learner/ui-tests/no-organization.test.mjs`（4 例，含反向扫描端上不得再抄文案、`tenants` 缺字段时不崩）与 `backend/tests/organizations.test.ts` 新增段落。
 
+- CSP 第一次真正下发到页面，并把「能不能转强制」变成可查的指标。此前 `backend/src/csp.ts` 那份指令表只随 helmet 落在 `/api/*` 的 JSON 响应上，三端 `index.html` 由 nginx 直出、浏览器侧一条策略都没有；`CSP_ENFORCE=1` 也因此只是个名义开关。现在 `pageCspPolicy()` 成为唯一序列化出口，三份 `nginx.conf` 的文档块各带一条 `Content-Security-Policy-Report-Only`，违规发到新增的匿名上报口 `POST /api/csp-report`（`application/csp-report` 与 `application/reports+json` 两种格式都认，URL 剥 query、`/api/widget/<签名 token>` 整段脱敏、未知指令丢弃、64KB 与 60 次/分钟双上限，只落日志不入库），并按指令聚合进 `ola_csp_violations_total{directive}`。顺带修掉三个自相矛盾之处：互动组件路由原先会同时带 helmet 的全局策略和自己的策略（转强制那天组件脚本与高度上报会被页面级 `script-src 'self'` 一起拦掉，现在发送前显式摘除，且响应头与文档内 `<meta>` 由 `widgetCsp()` 一处产出）；`add_header` 的继承规则让 H5 文档页与三端长缓存块一直没拿到 nosniff／Referrer；`script-src-attr` 补成 `'none'`，事件处理器属性不再跟样式一起被放行。两处 `'unsafe-inline'`（页面样式、互动组件脚本）核对后确认为保留项，换不掉的证据与转强制的四道门槛写在风险第 5 条。
+- 文档口径与实测基线按本轮重测（见第 3 节）。
+
 ## 6. 风险与技术债
 
-按影响排序，除第 2 条（11-04）与第 10 条的判定部分（本轮）已收敛外其余均未改动：
+按影响排序，除第 2 条（11-04）、第 5 条的下发与观测部分（本轮）与第 10 条的判定部分已收敛外其余均未改动：
 
 1. OpenMAIC 全量内置（见第 1 节）。建议改为 git submodule、私有 registry 包或独立部署服务，历史包袱可用 `git-filter-repo` 处理，否则仓库体积与 CI 时间会持续增长。
 2. 三端仍各留一份登录外壳，但规则与文案已单一来源。`auth-gates.tsx` 的三份副本本轮收敛为 297／341／288 行，剩下的只有各自 DOM 结构与类名（`login-panel`／`login-form`／`mobile-login`），链接解析、口令约束、校验与全部文案在 `shared/auth-gates.ts` 与 `@ola/classroom-ui/auth-form`，并由 `packages/classroom-ui/test/auth-gates.test.mjs` 反向锁定，不会再各端复制一份。仍然存在的重复是三份外壳各自的色值与间距，需要并入设计令牌（第 3 条）。
 3. 设计令牌名不副实。`shared/design-tokens.css` 仅 33 行且各端另有独立 `:root`（`admin/src/styles.css`、`learner/src/styles.css`、`frontend/src/mobile.css`），同时源码里硬编码色值达 admin 110、learner 101、frontend 456 次（跨端 416 个不同值）。品牌改造与暗色模式都会落空。
 4. 无路由库。三端各自手写路由与守卫；`admin/src/App.tsx` 只有 123 行但最长单行 2673 字符（路由与页面被压成超长行），diff、review 与错误定位都很困难。
-5. CSP 处于 Report-Only 且保留 `style-src 'unsafe-inline'`（课件与互动组件大量使用元素级 `style`），`widget.ts` 的嵌入脚本同样依赖 `'unsafe-inline'`。收紧需要 nonce/hash 方案与课件侧配合。
+5. CSP：两处 `'unsafe-inline'` 是经核对的保留项，转强制缺的是数据而不是代码。
+   - 此前**文档页根本没有 CSP**：helmet 挂在后端，只给 `/api/*` 的响应写头，而三端 `index.html` 由 nginx 直接吐出，浏览器拿到的是无策略页面。现在 `backend/src/csp.ts` 的指令表序列化成 `pageCspPolicy()`，三份 `nginx.conf` 的 `location /` 各下发一条 `Content-Security-Policy-Report-Only`（逐字符由 `backend/tests/csp.test.ts` 比对），配套匿名上报口 `POST /api/csp-report`（只落日志、URL 剥 query 且对 `/api/widget/<token>` 整段脱敏）与 `ola_csp_violations_total{directive}` 指标。顺带修掉两处 nginx `add_header` 继承漏洞：H5 的 `location /` 因为自带 `Cache-Control` 而一直没拿到 nosniff／Referrer，`/assets/` 的长缓存块同理。
+   - `style-src 'unsafe-inline'` 是保留项：三端都在运行时注入 `<style>`（React 的 `style` 属性、`motion` 的动画关键帧、KaTeX 的度量样式），去掉即整站排版塌掉。脚本侧没有同类让步，且新补了 `script-src-attr 'none'`，事件处理器属性不再随样式一起放行。
+   - 互动组件页的 `script-src 'unsafe-inline'` 换不掉，也不是遗漏：组件正文自带内联脚本（`authoring.ts` 的诊断项「互动组件的脚本未通过语法校验」就是针对它），而 CSP 里只要出现 nonce 或 hash，`'unsafe-inline'` 就整体失效——把自家的高度上报脚本 nonce 化会连带把所有组件脚本一起拦掉，表现为互动课全量空白。那份文档的真实防线是 `sandbox="allow-scripts"` 的不透明源（读不到 Cookie／storage／父 DOM）+ `default-src 'none'` + `connect-src 'none'`（注入成功也带不出数据），已写进 `shared/widget-frame.ts` 并由测试点名。
+   - 转强制的四道门槛（写下来，不靠感觉）：其一，`ola_csp_violations_total` 在完整走完三端功能后保持全零；其二，先移除 `packages/classroom-ui/src/widget.tsx` 的 `srcDoc` 降级分支——srcdoc 文档继承父页面策略，页面转强制那天那份内联组件脚本必被拦；其三，确认 `connect-src 'self'` 之下前端没有直连第三方（AI 网关、对象存储预签名地址）的调用；其四，nginx 那份刻意不含 helmet 默认的 `upgrade-insecure-requests`，内网 http 部署一旦强制会把所有子资源改写成 https 而整站白屏。
 6. 限流配额只在单进程内精确。账号额度由 `backend/src/account-quota.ts` 的进程内固定窗口计数，多实例部署时实际上限是「实例数 × `ACCOUNT_RATE_LIMIT_MAX`」；要跨实例精确配额需要接共享存储（Redis 等），本轮刻意不引入外部依赖。另一侧的已知代价：全局桶只认 IP，同一 NAT/出口后的合法用户共享额度，因此阈值放宽到 `GLOBAL_RATE_LIMIT_MAX=1200`。伪造 Cookie 换新桶的路径已关闭（见第 5 节）。
 7. CSRF 校验对 `liveSession === false` 的个人账号跳过。这是设计而非缺陷（无成员身份就没有可用于校验的会话令牌，这类账号只能访问 `accounts.ts` 白名单接口与 `/api/auth/*`），但需要在验收材料里显式说明。本轮把 `switch-tenant` 的判定改为只看成员关系后，降级会话多了一个可写的跳板：它只能把当前组织切到**该账号已经属于**的组织（列表外的一律 403），因此跨站请求最多让受害者下次打开时落在自己的另一家组织，拿不到任何新权限，也不改变登录身份。若要彻底闭合，需要给个人账号也发一枚会话 CSRF 令牌（`startSession` 已经生成，`authenticate()` 的降级分支目前写回空串）。实际暴露面有限：会话 Cookie 是 `sameSite: 'strict'`，跨站请求根本带不上令牌，CSRF 校验是 Origin 白名单之外的第二层。
 8. 管理端仍会对低权限角色显示部分按钮，服务端会拒绝越权，属于体验问题而非安全问题。
