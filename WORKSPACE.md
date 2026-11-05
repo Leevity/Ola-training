@@ -21,13 +21,17 @@ OpenMAIC 基线见 `shared/openmaic-baseline.json`。本轮本地适配没有改
 
 ## 上游本地补丁清单
 
-`OpenMAIC/` 是上游源码快照，下列文件与上游不同，升级时必须逐条核对（源码内以 `[OLA PATCH]` 注释标记）：
+`OpenMAIC/` 是上游源码快照，下表是人读要点；**逐文件的完整清单与内容哈希在 `vendor/openmaic/manifest.json`，文本差异本身在 `vendor/openmaic/patches/ola-local.patch`**（`pnpm run openmaic:check` 每次 verify 都会核对两者与受控内容是否分叉，`pnpm run openmaic:export` 重新导出）。升级时必须逐条核对（源码内以 `[OLA PATCH]` 注释标记）：
 
 | 文件 | 补丁 | 原因 |
 | --- | --- | --- |
 | `packages/@openmaic/renderer/src/elements/code/BaseCodeElement.tsx` | `import('shiki')` 改为 `shiki/core` + 17 个显式 `shiki/langs/*.mjs`；oniguruma wasm 引擎改为 `createJavaScriptRegexEngine({forgiving:true})` | 全量 bundle 让 250+ 语言各成一个懒加载 chunk（约 9 MB）再加 608 KB wasm，培训场景只需这 17 种 |
 | `packages/@openmaic/renderer/src/context.tsx`、`SlideCanvas.tsx`、`SlideElement.tsx`、`elements/audio/BaseAudioElement.tsx` | 新增可选 `renderAudio`，沿 SlideCanvas 到 SlideElement 到 BaseAudioElement 传递 | 宿主需要中文音频控件、播放许可与网络失败反馈 |
 | `packages/@openmaic/renderer/src/snapshot/katex-fonts-embed.ts` | 按锁定 KaTeX 版本重新生成 | 构建产物差异，不是手写逻辑 |
+| `packages/@openmaic/generation/src/interactive-post-processor.ts`、`scene-generator.ts`（含各自 test） | `postProcessInteractiveHtml()` 与 `SceneContentOptions` 新增可选 `injectMathResources` | 内网与离线部署不能让课件去 CDN 取 KaTeX；宿主传 `false`，缺省仍是上游行为 |
+| `instrumentation.ts`、`middleware.ts`、`lib/server/identity/host/ola-training.ts`（新增） | 桥接模式：只允许宿主调用、宿主身份接入 | 兼容模式，需要 `OPENMAIC_URL` 与 `OLA_BRIDGE_SECRET`；主路径是进程内 DSL/generation，不经过这里 |
+| `public/avatars/*.png`（13 个） | 整体替换为平台自绘头像 | 二进制替换 `git apply` 表达不了，清单里逐文件记哈希 |
+| `render-service/scripts/egress-smoke.sh`、`scripts/ci-run-parallel.sh` | 权限位 755 → 644 | 快照在 Windows 工作副本上没有可执行位；只在重建 fork 时需要恢复 |
 
 shiki 补丁的等价性已核对：17 种语法在 JS 正则引擎与 wasm 引擎下输出 HTML 逐字节一致，`forgiving:false` 下全部可加载；构建后 renderer 在 jsdom 中实测 python、javascript、sql 高亮正常。
 

@@ -20,3 +20,9 @@
 *.zip binary
 *.gz binary
 *.pdf binary
+
+# 登记件里的补丁必须按 LF 存取。git apply 按字节比较上下文行，一旦开发机
+# （core.autocrlf=true）把 vendor/openmaic/patches/*.patch 转成 CRLF，
+# 反查补丁与从上游重建都会失败，而失败看起来像「本地改动变了」而不是换行符问题。
+vendor/openmaic/patches/*.patch text eol=lf
+*.patch text eol=lf

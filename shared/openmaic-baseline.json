@@ -11,6 +11,8 @@
   },
   "integration": "Local workspace source packages; Fastify owns enterprise identity, publication and progress.",
   "preserveExistingChanges": true,
+  "patchRegister": "vendor/openmaic/manifest.json（逐文件哈希与体积棘轮）+ vendor/openmaic/patches/ola-local.patch（文本补丁）；pnpm run openmaic:check 核对，pnpm run openmaic:export 重新导出，移出仓库的前提与路线见 vendor/openmaic/README.md。",
+  "localPatchesNote": "下面三条是人读要点，全部 29 项差异（文本 13、只改权限位 2、二进制替换 13、新增 1）以 vendor/openmaic/manifest.json 为准。",
   "localPatches": [
     {
       "file": "packages/@openmaic/renderer/src/elements/code/BaseCodeElement.tsx",

@@ -24,7 +24,7 @@ ola-training/
 └─ compose.yaml            PostgreSQL + 后端 + 三端 + 可选 MinIO 编排
 ```
 
-版本控制现状需要单独说明：`git ls-files` 共 3862 个受控文件，其中 3586 个（约 93%）位于 `OpenMAIC/`。该目录是整体拷入的上游快照（`.git` 约 111MB，快照约 298MB），仅 3 处 `[OLA PATCH]` 标记，实际被 5 个 package 消费。这使 diff、克隆与 CI 缓存成本主要由一个外部项目决定。
+版本控制现状需要单独说明：`git ls-files` 在 `HEAD` 上共 4008 个受控文件 / 123MB，其中 3586 个（文件数 89.5%、体积 95.8%）位于 `OpenMAIC/`。该目录是整体拷入的上游快照（工作副本 132MB，另有磁盘上 166MB 的 `OpenMAIC/.git` 上游历史，根仓库 `.git` 才 98MB），单是 `OpenMAIC/assets/` 的 24 个演示媒体就 82MB，占全仓库受控内容的三分之二。我们对快照的 29 项改动（文本 13、只改权限位 2、二进制替换 13、新增 1）现在逐文件登记在 `vendor/openmaic/manifest.json` 与 `vendor/openmaic/patches/ola-local.patch`，由 `pnpm run openmaic:check` 核对并拦住体积增长；把它移出仓库的前提与三条路线见 [vendor/openmaic/README.md](vendor/openmaic/README.md)。这使 diff、克隆与 CI 缓存成本主要由一个外部项目决定。
 
 ## 2. 功能目录
 
@@ -46,16 +46,16 @@ ola-training/
 
 ### OpenMAIC 与共享包
 
-`OpenMAIC/` 提供本地 AI 课件 DSL、生成、渲染、编辑能力；宿主端集成编辑器、课堂播放器、发布快照及课堂运行记录。`packages/classroom-ui/` 统一课堂 UI，`packages/learner-client/` 复用学员 API 客户端；`shared/` 放置跨端领域类型与设计令牌。
+`OpenMAIC/` 提供本地 AI 课件 DSL、生成、渲染、编辑能力；宿主端集成编辑器、课堂播放器、发布快照及课堂运行记录。消费面实测很窄：`pnpm-workspace.yaml` 声明 5 个包，宿主 `package.json` 只声明 4 个（`dsl`/`generation`/`renderer`/`editor`），`storage` 挂着但零引用；包间依赖是 `generation→dsl`、`renderer→dsl`、`editor→dsl+renderer`。所有引用都是裸包名，路径由 workspace 解析，因此「换来源」不需要改任何 import。`packages/classroom-ui/` 统一课堂 UI，`packages/learner-client/` 复用学员 API 客户端；`shared/` 放置跨端领域类型与设计令牌。
 
 ## 3. 实测基线
 
 | 范围                                                   | 结果                                                  |
 | ------------------------------------------------------ | ----------------------------------------------------- |
-| `backend` node:test                                    | 122 通过 / 0 失败                                     |
+| `backend` node:test                                    | 129 通过 / 0 失败                                     |
 | `admin` 19、`learner` 11、`frontend` 36                | 共 66 通过                                            |
 | `packages/classroom-ui` 35、admin-ui 25、learner-ui 26 | 共 86 通过（jsdom + React.act）                       |
-| 全部单元/集成测试                                      | 274 通过 / 0 失败                                     |
+| 全部单元/集成测试                                      | 281 通过 / 0 失败                                     |
 | `pnpm lint`                                            | 无告警                                                |
 | `pnpm build`（含后端 `tsc --noEmit`）                  | 退出码 0                                              |
 | `pnpm test:e2e`                                        | 本轮未运行（会写入本机 `backend/data`，且需三端常驻） |
@@ -80,13 +80,17 @@ ola-training/
 - 组织归属口径收口为一份成员关系。`/api/auth/me` 的 `tenants` 原先只 `JOIN members`，`switch-tenant` 另写一条 `org_members UNION members` 且不看组织状态，`requireTenant` 又只看会话快照——同一账号会拿到「列表里没有却能切进去」「组织已停用还能切过去」这类自相矛盾的会话。现在三者统一走 `membershipsOf()`，可切换列表额外排除状态非 `active` 的组织；同时删掉 `switch-tenant` 里 `liveSession === false` 的硬拦：申请刚通过的创建者会话还停在停放租户，成员关系已成立却被拒绝切换，除了退出重登没有第二条路。写侧补齐 `admin.ts` 的 `saveMember()`，停用或降级老表成员时在同一事务同步 `org_members` 的角色与状态，两张表不再互为盲区。三端「没有可用组织」不再有第三种答案：新增 `shared/org-access.ts`（`canEnterWorkspace` + 未入组／组织不可用两套文案），PC 学员端与 H5 用 `NoOrganization`／`MobileNoOrganization` 空态取代空白的企业切换器，并且不再请求注定为空的 `overview`。护栏见 `learner/ui-tests/no-organization.test.mjs`（4 例，含反向扫描端上不得再抄文案、`tenants` 缺字段时不崩）与 `backend/tests/organizations.test.ts` 新增段落。
 
 - CSP 第一次真正下发到页面，并把「能不能转强制」变成可查的指标。此前 `backend/src/csp.ts` 那份指令表只随 helmet 落在 `/api/*` 的 JSON 响应上，三端 `index.html` 由 nginx 直出、浏览器侧一条策略都没有；`CSP_ENFORCE=1` 也因此只是个名义开关。现在 `pageCspPolicy()` 成为唯一序列化出口，三份 `nginx.conf` 的文档块各带一条 `Content-Security-Policy-Report-Only`，违规发到新增的匿名上报口 `POST /api/csp-report`（`application/csp-report` 与 `application/reports+json` 两种格式都认，URL 剥 query、`/api/widget/<签名 token>` 整段脱敏、未知指令丢弃、64KB 与 60 次/分钟双上限，只落日志不入库），并按指令聚合进 `ola_csp_violations_total{directive}`。顺带修掉三个自相矛盾之处：互动组件路由原先会同时带 helmet 的全局策略和自己的策略（转强制那天组件脚本与高度上报会被页面级 `script-src 'self'` 一起拦掉，现在发送前显式摘除，且响应头与文档内 `<meta>` 由 `widgetCsp()` 一处产出）；`add_header` 的继承规则让 H5 文档页与三端长缓存块一直没拿到 nosniff／Referrer；`script-src-attr` 补成 `'none'`，事件处理器属性不再跟样式一起被放行。两处 `'unsafe-inline'`（页面样式、互动组件脚本）核对后确认为保留项，换不掉的证据与转强制的四道门槛写在风险第 5 条。
+- OpenMAIC 快照的本地改动从「未提交状态」变成受控登记件。29 项改动此前只活在磁盘上那份 166MB 的 `OpenMAIC/.git` 里，新克隆没有它，除内置化的三条路线也都要先从「算得出差异」出发。现在 `scripts/openmaic-vendor.mjs` 把差异导出为 `vendor/openmaic/patches/ola-local.patch`（13 个文本改动 + 1 个新增桥接文件 + 2 处权限位）与 `vendor/openmaic/manifest.json`（四类差异逐文件的 sha256，权限位与二进制替换单列，体积棘轮），13 个替换头像与 15 处权限位因为 `git apply` 表达不了而只记哈希与来源。`pnpm run openmaic:check` 已进 `verify` 链：`OpenMAIC/.git` 在场时它比对嵌套 HEAD、脏文件计数并反向 `git apply --check`；不在场时仍然核对得动，因为比的是根仓库自己的受控 blob。顺手量出两件此前只是估计的事：宿主实际只消费 4 个包（`storage` 仅在 workspace 声明、零引用），且所有引用都是裸包名——换来源不用改 import。移出去的三条路线、命令与门槛写在 `vendor/openmaic/README.md`；历史重写按约定没有执行（`origin/main` 已含这批文件，真正瘦身要 force-push 共享分支）。
 - 文档口径与实测基线按本轮重测（见第 3 节）。
 
 ## 6. 风险与技术债
 
 按影响排序，除第 2 条（11-04）、第 5 条的下发与观测部分（本轮）与第 10 条的判定部分已收敛外其余均未改动：
 
-1. OpenMAIC 全量内置（见第 1 节）。建议改为 git submodule、私有 registry 包或独立部署服务，历史包袱可用 `git-filter-repo` 处理，否则仓库体积与 CI 时间会持续增长。
+1. OpenMAIC 全量内置（见第 1 节），本轮把「差异」变成受控登记件，但没有把它移出去。
+   - 实测：`HEAD` 上 4008 个受控文件 / 123MB，`OpenMAIC/` 占 3586 个 / 118MB（体积 95.8%）；`OpenMAIC/assets/` 的 24 个演示媒体独占 82MB。快照工作副本 132MB、`OpenMAIC/.git` 166MB，都比根仓库 `.git`（98MB）大。
+   - 已做：29 项本地改动逐文件登记进 `vendor/openmaic/manifest.json` + `patches/ola-local.patch`，`pnpm run openmaic:check` 核对一致性并把体积做成棘轮（快照字节数只许持平或变小），已进 `verify` 链；新克隆没有 `OpenMAIC/.git` 也照样核对得动——这正是登记件存在的理由：丢了上游历史就再也算不出差异。
+   - 未做（需要 owner）：移出去本身。三条路线的落点、命令与门槛见 [vendor/openmaic/README.md](vendor/openmaic/README.md)，推荐先做 fork+submodule。历史重写没有在本轮执行：`origin/main` 已含这 3586 个文件，只重写本地分支不改变远端体积，而真正瘦身要对共享的 `main` force-push——分支当前尚未推送，正是代价最低的时候，但那是单独一次批准。
 2. 三端仍各留一份登录外壳，但规则与文案已单一来源。`auth-gates.tsx` 的三份副本本轮收敛为 297／341／288 行，剩下的只有各自 DOM 结构与类名（`login-panel`／`login-form`／`mobile-login`），链接解析、口令约束、校验与全部文案在 `shared/auth-gates.ts` 与 `@ola/classroom-ui/auth-form`，并由 `packages/classroom-ui/test/auth-gates.test.mjs` 反向锁定，不会再各端复制一份。仍然存在的重复是三份外壳各自的色值与间距，需要并入设计令牌（第 3 条）。
 3. 设计令牌名不副实。`shared/design-tokens.css` 仅 33 行且各端另有独立 `:root`（`admin/src/styles.css`、`learner/src/styles.css`、`frontend/src/mobile.css`），同时源码里硬编码色值达 admin 110、learner 101、frontend 456 次（跨端 416 个不同值）。品牌改造与暗色模式都会落空。
 4. 无路由库。三端各自手写路由与守卫；`admin/src/App.tsx` 只有 123 行但最长单行 2673 字符（路由与页面被压成超长行），diff、review 与错误定位都很困难。
@@ -101,7 +105,7 @@ ola-training/
 9. 部门管理员只有本部门初始化视图，没有部门级编辑接口。
 10. 组织语义的**判定**已收口（见第 4 节与第 5 节），剩下的两件事需要产品决策：其一，`/api/tenants/:tenantId` 的 URL、请求体字段与 `sessions.tenant_id` 等列名仍叫 tenant，把它改名成 orgs 是一次跨端契约变更（含迁移与三端调用点），不宜与判定收敛混在同一批；其二，三端界面对用户仍称「企业」，与「组织／加入申请／组织停用」这套新词并存。另外，无组织用户现在看到的是空态页（说明 + 退出登录），是否在此直接提供「申请创建组织」「输入邀请码」入口仍属产品口径。模型路由与训练自动评分同样是待决策项。
 11. 凭据待轮换。e2e 文件里的硬编码口令已从工作区移除，并且用 `git filter-branch --index-filter` 重写了这 9 个**本地**提交，把引入口令的中间版本一并换成环境变量版本；删除 `refs/original`、过期 reflog 并 `git gc --prune=now` 后，`git cat-file --batch-all-objects` 全对象扫描对该口令 0 命中，重写后的最终树与重写前逐字节一致。分支仍未推送，`origin/main` 停在改动之前。**剩下的动作在使用方**：`admin@ola.local` 这个口令本身在本机依然有效，需要轮换；`backend/data/bootstrap-credentials.txt` 与 `learner-demo-credentials.txt` 是早期演示播种的残留（当前代码既不读也不写，`p0-acceptance.test.ts` 还反向断言不会生成它），可直接删除。
-12. 磁盘上的双重历史。除根 `.git` 113MB 外，`OpenMAIC/.git` 仍保留 166MB 的上游历史（HEAD 与 `shared/openmaic-baseline.json` 记录的 `ecb940c1` 一致，另有 29 项未提交改动即本地补丁），而根仓库同时又逐文件跟踪了这 3586 个快照文件；`audit/` 另有 51MB 已被忽略。体积本身可由第 1 项的除内置化一并解决。
+12. 磁盘上的双重历史。根 `.git` 实测 98MB，`OpenMAIC/` 工作副本 132MB，另有一份 166MB 的 `OpenMAIC/.git` 保存上游历史（HEAD 与 `shared/openmaic-baseline.json` 记录的 `ecb940c1` 一致），而根仓库同时又逐文件跟踪了这 3586 个快照文件；`audit/` 另有 51MB 已被忽略。那 29 项未提交改动现在不再只活在这份嵌套历史里——已逐文件登记为 `vendor/openmaic/` 的补丁与清单，删掉 `OpenMAIC/.git` 也能重建差异，所以 166MB 现在是可以随时扔的。整体体积由第 1 项的除内置化与历史重写解决。
 
 ## 7. 本地启动入口
 

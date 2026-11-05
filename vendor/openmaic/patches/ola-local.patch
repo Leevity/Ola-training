@@ -1,0 +1,432 @@
+diff --git a/.env.example b/.env.example
+index 4d3a4cfe..9ef734c0 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,5 +1,9 @@
+ # =============================================================================
+ # OpenMAIC Environment Variables
++# Optional Ola private API deployment (keep it on an internal network):
++# OLA_BRIDGE_ONLY=true
++# OLA_BRIDGE_SECRET=<same random 32+ character secret as the platform backend>
++# OWNER_ANONYMOUS_PREMINT=false
+ # Copy this file to .env.local and fill in the values you need.
+ # DATABASE_URL is required, except under docker-compose.yml, which sets it for
+ # the bundled PostgreSQL (see "Persistence" below). Everything else is optional.
+diff --git a/instrumentation.ts b/instrumentation.ts
+index 6b646ba2..c9becdaa 100644
+--- a/instrumentation.ts
++++ b/instrumentation.ts
+@@ -15,6 +15,14 @@ export async function register(): Promise<void> {
+   // want; the persistence stack is Node-only.
+   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+ 
++  // Optional private Ola API deployment. Keep its business auth in the host seam.
++  if (process.env.OLA_BRIDGE_ONLY === 'true') {
++    const secret = process.env.OLA_BRIDGE_SECRET || '';
++    const { configureOwnerAuthentication } = await import('@/lib/server/identity');
++    const { olaTrainingAuthentication } = await import('@/lib/server/identity/host/ola-training');
++    configureOwnerAuthentication({ methods: [olaTrainingAuthentication(secret)], anonymousFallback: false });
++  }
++
+   const { warnIfDefaultDatabasePasswordIsPublished } =
+     await import('@/lib/server/database-password-warning');
+   warnIfDefaultDatabasePasswordIsPublished();
+diff --git a/middleware.ts b/middleware.ts
+index f54c17f6..2fbdb506 100644
+--- a/middleware.ts
++++ b/middleware.ts
+@@ -25,6 +25,15 @@ function next(request: NextRequest, identity: NavigationIdentity | undefined): N
+ export async function middleware(request: NextRequest) {
+   const { pathname } = request.nextUrl;
+ 
++  // Private API bridge: only owner-resolving API families are reachable.
++  // Header presence is NOT authentication; the Node host method verifies the HMAC.
++  if (process.env.OLA_BRIDGE_ONLY === 'true') {
++    if (pathname === '/api/health') return NextResponse.next();
++    const allowed = /^\/api\/(generation-runs|stages|materials)(\/|$)/.test(pathname);
++    if (!allowed || !request.headers.has('x-ola-bridge')) return new NextResponse('Not found', { status: 404 });
++    return NextResponse.next();
++  }
++
+   // Return an actual server-side 404 when either half of the workbench is off.
+   // Edge middleware cannot reliably inspect server-only deployment variables,
+   // so it enforces the public gate and leaves the complete runtime/database
+diff --git a/packages/@openmaic/generation/src/interactive-post-processor.ts b/packages/@openmaic/generation/src/interactive-post-processor.ts
+index 56162598..8671688c 100644
+--- a/packages/@openmaic/generation/src/interactive-post-processor.ts
++++ b/packages/@openmaic/generation/src/interactive-post-processor.ts
+@@ -13,12 +13,12 @@
+  * Main entry point: post-process generated interactive HTML
+  * Converts LaTeX delimiters and injects KaTeX rendering resources.
+  */
+-export function postProcessInteractiveHtml(html: string): string {
++export function postProcessInteractiveHtml(html: string, options: { injectMathResources?: boolean } = {}): string {
+   // Convert LaTeX delimiters while protecting script tags
+   let processed = convertLatexDelimiters(html);
+ 
+   // Inject KaTeX resources if not already present
+-  if (!processed.toLowerCase().includes('katex')) {
++  if (options.injectMathResources !== false && !processed.toLowerCase().includes('katex')) {
+     processed = injectKatex(processed);
+   }
+ 
+diff --git a/packages/@openmaic/generation/src/scene-generator.ts b/packages/@openmaic/generation/src/scene-generator.ts
+index 1cdad441..ecc851d5 100644
+--- a/packages/@openmaic/generation/src/scene-generator.ts
++++ b/packages/@openmaic/generation/src/scene-generator.ts
+@@ -101,6 +101,8 @@ export interface SceneContentOptions {
+   /** Original course request/profile, used by PBL v2 for explicit learner-level signals. */
+   userRequirements?: UserRequirements;
+   allowProceduralSkill?: boolean;
++  /** Disable CDN math injection for offline or network-isolated hosts. */
++  injectMathResources?: boolean;
+   /**
+    * Natural-language edit instruction for whole-slide regeneration (MAIC Editor
+    * agent `regenerate_scene`). When set, the slide content prompt switches to
+@@ -275,6 +277,7 @@ export async function generateSceneContent(
+     // Route to widget generation (handles all 5 types)
+     return generateWidgetContent(outline, aiCall, languageDirective, {
+       allowProceduralSkill,
++      injectMathResources: options.injectMathResources,
+       logger: log,
+       onFailure: options.onFailure,
+     });
+@@ -1222,6 +1225,8 @@ export async function generateWidgetContent(
+   languageDirective?: string,
+   options: {
+     allowProceduralSkill?: boolean;
++    /** Disable CDN math injection for offline or network-isolated hosts. */
++    injectMathResources?: boolean;
+     logger?: GenerationLogger;
+     onFailure?: (failure: SceneContentFailure) => void;
+   } = {},
+@@ -1364,7 +1369,7 @@ export async function generateWidgetContent(
+   const widgetConfig = extractWidgetConfig(html, widgetType);
+ 
+   return {
+-    html: postProcessInteractiveHtml(html),
++    html: postProcessInteractiveHtml(html, { injectMathResources: options.injectMathResources }),
+     widgetType,
+     widgetConfig,
+   };
+diff --git a/packages/@openmaic/generation/test/interactive-post-processor.test.ts b/packages/@openmaic/generation/test/interactive-post-processor.test.ts
+index 071f4963..2a50bf6f 100644
+--- a/packages/@openmaic/generation/test/interactive-post-processor.test.ts
++++ b/packages/@openmaic/generation/test/interactive-post-processor.test.ts
+@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
+ import { postProcessInteractiveHtml } from '../src/interactive-post-processor.js';
+ 
+ describe('interactive HTML post-processing', () => {
++  it('lets isolated hosts avoid injected CDN resources while retaining widget scripts', () => {
++    const html = '<!DOCTYPE html><html><head></head><body><button>Start</button><script>window.ready=true;</script></body></html>';
++    expect(postProcessInteractiveHtml(html, { injectMathResources: false })).toBe(html);
++    expect(postProcessInteractiveHtml(html)).toContain('https://cdn.jsdelivr.net/npm/katex');
++  });
+   it('preserves a truncated script through EOF before KaTeX injection', () => {
+     const source =
+       '<script>const transform = `translate(${pos.x}, ${pos.y})`; const label = "$E$";';
+diff --git a/packages/@openmaic/generation/test/scene-content-output-failures.test.ts b/packages/@openmaic/generation/test/scene-content-output-failures.test.ts
+index 5cf72252..0f4adf74 100644
+--- a/packages/@openmaic/generation/test/scene-content-output-failures.test.ts
++++ b/packages/@openmaic/generation/test/scene-content-output-failures.test.ts
+@@ -12,6 +12,13 @@ const silentLogger: GenerationLogger = {
+ };
+ 
+ describe('scene content model-output failures', () => {
++  it('threads the isolated-host math option through scene and widget generation', async () => {
++    const html = '<!DOCTYPE html><html><head></head><body><button>Start</button><script>window.ready=true;</script></body></html>';
++    const content = await generateSceneContent(widgetOutline(), async () => html, { injectMathResources: false });
++    expect(content).toHaveProperty('html', html);
++    const direct = await generateWidgetContent(widgetOutline(), async () => html, undefined, { injectMathResources: false });
++    expect(direct).toHaveProperty('html', html);
++  });
+   it.each([
+     ['slide', slideOutline, JSON.stringify({ background: { type: 'solid', color: '#fff' } })],
+     ['quiz', quizOutline, JSON.stringify({ question: 'not an array' })],
+diff --git a/packages/@openmaic/renderer/src/SlideCanvas.tsx b/packages/@openmaic/renderer/src/SlideCanvas.tsx
+index cbbedccd..d8eb06a5 100644
+--- a/packages/@openmaic/renderer/src/SlideCanvas.tsx
++++ b/packages/@openmaic/renderer/src/SlideCanvas.tsx
+@@ -5,6 +5,7 @@ import { AnimatePresence } from 'motion/react';
+ 
+ import type {
+   PPTElement,
++  PPTAudioElement,
+   PPTImageElement,
+   PPTShapeElement,
+   PPTTableElement,
+@@ -52,6 +53,8 @@ export interface SlideCanvasProps {
+   ) => ReactNode;
+   /** Replace default <video> rendering for video elements. */
+   renderVideo?: (element: PPTVideoElement) => ReactNode;
++  /** Optional host audio UI; omitting it preserves the built-in player. */
++  renderAudio?: (element: PPTAudioElement) => ReactNode;
+   /** Replace the content node inside the shared text paint wrapper. */
+   renderText?: (element: PPTTextElement, defaultContent: ReactNode) => ReactNode;
+   /** Replace the static label node inside a Shape element. */
+@@ -100,6 +103,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
+   const effects = props.effects ?? ctx?.effects;
+   const renderImage = props.renderImage ?? ctx?.renderImage;
+   const renderVideo = props.renderVideo ?? ctx?.renderVideo;
++  const renderAudio = props.renderAudio ?? ctx?.renderAudio;
+   const renderText = props.renderText;
+   const renderShapeLabel = props.renderShapeLabel;
+   const renderTable = props.renderTable;
+@@ -221,6 +225,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
+               theme={slide.theme}
+               renderImage={renderImage}
+               renderVideo={renderVideo}
++              renderAudio={renderAudio}
+               renderText={renderText}
+               renderShapeLabel={renderShapeLabel}
+               renderTable={renderTable}
+diff --git a/packages/@openmaic/renderer/src/SlideElement.tsx b/packages/@openmaic/renderer/src/SlideElement.tsx
+index bf36ec4a..82a473a1 100644
+--- a/packages/@openmaic/renderer/src/SlideElement.tsx
++++ b/packages/@openmaic/renderer/src/SlideElement.tsx
+@@ -40,6 +40,8 @@ export interface SlideElementProps {
+     defaultContent: ReactNode,
+   ) => ReactNode;
+   renderVideo?: (element: PPTVideoElement) => ReactNode;
++  /** Optional host audio UI; omitting it preserves the built-in player. */
++  renderAudio?: (element: PPTAudioElement) => ReactNode;
+   renderText?: (element: PPTTextElement, defaultContent: ReactNode) => ReactNode;
+   renderShapeLabel?: (element: PPTShapeElement, defaultContent: ReactNode) => ReactNode;
+   renderTable?: (element: PPTTableElement, defaultContent: ReactNode) => ReactNode;
+@@ -57,6 +59,7 @@ type SlideElementContentProps = Pick<
+   | 'animate'
+   | 'renderImage'
+   | 'renderVideo'
++  | 'renderAudio'
+   | 'renderText'
+   | 'renderShapeLabel'
+   | 'renderTable'
+@@ -68,6 +71,7 @@ const SlideElementContent = memo(function SlideElementContent({
+   animate,
+   renderImage,
+   renderVideo,
++  renderAudio,
+   renderText,
+   renderShapeLabel,
+   renderTable,
+@@ -133,7 +137,7 @@ const SlideElementContent = memo(function SlideElementContent({
+         />
+       )}
+       {Component === 'audio' && elementInfo.type === 'audio' && (
+-        <BaseAudioElement elementInfo={elementInfo as PPTAudioElement} />
++        <BaseAudioElement elementInfo={elementInfo as PPTAudioElement} renderAudio={renderAudio} />
+       )}
+       {Component === 'code' && elementInfo.type === 'code' && (
+         <BaseCodeElement elementInfo={elementInfo} animate={animate} />
+@@ -149,6 +153,7 @@ export const SlideElement = memo(function SlideElement({
+   animate,
+   renderImage,
+   renderVideo,
++  renderAudio,
+   renderText,
+   renderShapeLabel,
+   renderTable,
+@@ -189,6 +194,7 @@ export const SlideElement = memo(function SlideElement({
+           animate={animate}
+           renderImage={renderImage}
+           renderVideo={renderVideo}
++          renderAudio={renderAudio}
+           renderText={renderText}
+           renderShapeLabel={renderShapeLabel}
+           renderTable={renderTable}
+diff --git a/packages/@openmaic/renderer/src/context.tsx b/packages/@openmaic/renderer/src/context.tsx
+index 130a64d6..7197435f 100644
+--- a/packages/@openmaic/renderer/src/context.tsx
++++ b/packages/@openmaic/renderer/src/context.tsx
+@@ -3,6 +3,7 @@
+ import { createContext, useContext, type CSSProperties, type ReactNode } from 'react';
+ import type {
+   PPTElement,
++  PPTAudioElement,
+   PPTImageElement,
+   PPTVideoElement,
+   Slide,
+@@ -21,6 +22,8 @@ export interface SlideContextValue {
+     defaultContent: ReactNode,
+   ) => ReactNode;
+   renderVideo?: (element: PPTVideoElement) => ReactNode;
++  /** Optional host audio UI; omitting it preserves the built-in player. */
++  renderAudio?: (element: PPTAudioElement) => ReactNode;
+   videoInteractive?: boolean;
+   onElementClick?: (element: PPTElement, event: React.MouseEvent) => void;
+ }
+diff --git a/packages/@openmaic/renderer/src/elements/audio/BaseAudioElement.tsx b/packages/@openmaic/renderer/src/elements/audio/BaseAudioElement.tsx
+index fad25cf9..218b6cc4 100644
+--- a/packages/@openmaic/renderer/src/elements/audio/BaseAudioElement.tsx
++++ b/packages/@openmaic/renderer/src/elements/audio/BaseAudioElement.tsx
+@@ -1,11 +1,12 @@
+ 'use client';
+ 
+ import { Pause, Volume2 } from 'lucide-react';
+-import { useCallback, useEffect, useRef, useState } from 'react';
++import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+ import type { PPTAudioElement } from '@openmaic/dsl';
+ 
+ export interface BaseAudioElementProps {
+   readonly elementInfo: PPTAudioElement;
++  renderAudio?: (element: PPTAudioElement) => ReactNode;
+ }
+ 
+ /**
+@@ -13,7 +14,7 @@ export interface BaseAudioElementProps {
+  * read-only slide previews can play it directly. Editing mode layers its hit
+  * targets above this button, keeping selection and transform gestures intact.
+  */
+-export function BaseAudioElement({ elementInfo }: BaseAudioElementProps) {
++export function BaseAudioElement({ elementInfo, renderAudio }: BaseAudioElementProps) {
+   const available = Boolean(elementInfo.src);
+   const audioRef = useRef<HTMLAudioElement | null>(null);
+   const [playing, setPlaying] = useState(false);
+@@ -60,7 +61,7 @@ export function BaseAudioElement({ elementInfo }: BaseAudioElementProps) {
+         width: `${elementInfo.width}px`,
+       }}
+     >
+-      <button
++      {renderAudio ? renderAudio(elementInfo) : <button
+         type="button"
+         aria-label={playing ? 'Pause audio' : 'Play audio'}
+         aria-pressed={playing}
+@@ -92,7 +93,7 @@ export function BaseAudioElement({ elementInfo }: BaseAudioElementProps) {
+         ) : (
+           <Volume2 aria-hidden="true" size={28} />
+         )}
+-      </button>
++      </button>}
+     </div>
+   );
+ }
+diff --git a/packages/@openmaic/renderer/src/elements/code/BaseCodeElement.tsx b/packages/@openmaic/renderer/src/elements/code/BaseCodeElement.tsx
+index 5524ddf3..59be5c52 100644
+--- a/packages/@openmaic/renderer/src/elements/code/BaseCodeElement.tsx
++++ b/packages/@openmaic/renderer/src/elements/code/BaseCodeElement.tsx
+@@ -6,33 +6,49 @@ import type { PPTCodeElement, CodeLine } from '@openmaic/dsl';
+ 
+ // ==================== Shiki Singleton ====================
+ 
++// [OLA PATCH] Fine-grained shiki bundle. `import('shiki')` pulls the full bundle,
++// whose 250+ language modules all became lazy chunks in the host build (~9 MB of
++// text the classroom never uses). Each language below is its own static dynamic
++// import so bundlers can still split it, and only these 17 ship.
++//
++// The JavaScript regex engine replaces the oniguruma wasm engine: it produces
++// byte-identical HTML for all 17 grammars (verified against the wasm engine) and
++// removes a ~600 KB wasm chunk that a mobile WebView would otherwise download.
++const CODE_LANGUAGES = {
++  python: () => import('shiki/langs/python.mjs'),
++  javascript: () => import('shiki/langs/javascript.mjs'),
++  typescript: () => import('shiki/langs/typescript.mjs'),
++  json: () => import('shiki/langs/json.mjs'),
++  go: () => import('shiki/langs/go.mjs'),
++  rust: () => import('shiki/langs/rust.mjs'),
++  java: () => import('shiki/langs/java.mjs'),
++  c: () => import('shiki/langs/c.mjs'),
++  cpp: () => import('shiki/langs/cpp.mjs'),
++  html: () => import('shiki/langs/html.mjs'),
++  css: () => import('shiki/langs/css.mjs'),
++  bash: () => import('shiki/langs/bash.mjs'),
++  sql: () => import('shiki/langs/sql.mjs'),
++  yaml: () => import('shiki/langs/yaml.mjs'),
++  markdown: () => import('shiki/langs/markdown.mjs'),
++  jsx: () => import('shiki/langs/jsx.mjs'),
++  tsx: () => import('shiki/langs/tsx.mjs'),
++};
++
+ // eslint-disable-next-line @typescript-eslint/no-explicit-any
+ let highlighterPromise: Promise<any> | null = null;
+ 
+ function getHighlighter() {
+   if (!highlighterPromise) {
+-    highlighterPromise = import('shiki').then(({ createHighlighter }) =>
+-      createHighlighter({
+-        themes: ['github-light'],
+-        langs: [
+-          'python',
+-          'javascript',
+-          'typescript',
+-          'json',
+-          'go',
+-          'rust',
+-          'java',
+-          'c',
+-          'cpp',
+-          'html',
+-          'css',
+-          'bash',
+-          'sql',
+-          'yaml',
+-          'markdown',
+-          'jsx',
+-          'tsx',
+-        ],
++    highlighterPromise = Promise.all([
++      import('shiki/core'),
++      import('shiki/engine/javascript'),
++      import('shiki/themes/github-light.mjs'),
++      Promise.all(Object.values(CODE_LANGUAGES).map((load) => load())),
++    ]).then(([core, engine, theme, langs]) =>
++      core.createHighlighterCore({
++        themes: [theme.default],
++        langs: langs.map((loaded) => loaded.default),
++        engine: engine.createJavaScriptRegexEngine({ forgiving: true }),
+       }),
+     );
+   }
+diff --git a/packages/@openmaic/renderer/src/snapshot/katex-fonts-embed.ts b/packages/@openmaic/renderer/src/snapshot/katex-fonts-embed.ts
+index c64f1908..3173d3da 100644
+--- a/packages/@openmaic/renderer/src/snapshot/katex-fonts-embed.ts
++++ b/packages/@openmaic/renderer/src/snapshot/katex-fonts-embed.ts
+@@ -1,6 +1,6 @@
+ /**
+  * GENERATED FILE — do not edit by hand.
+- * Source: KaTeX 0.16.38 @font-face rules with woff2 inlined as data URLs.
++ * Source: KaTeX 0.16.47 @font-face rules with woff2 inlined as data URLs.
+  * Regenerate with `pnpm run gen-katex-fonts`.
+  *
+  * 20 faces. Prepended to the foreignObject font-embed CSS in slideToPng
+diff --git a/render-service/scripts/egress-smoke.sh b/render-service/scripts/egress-smoke.sh
+old mode 100755
+new mode 100644
+diff --git a/scripts/ci-run-parallel.sh b/scripts/ci-run-parallel.sh
+old mode 100755
+new mode 100644
+diff --git a/lib/server/identity/host/ola-training.ts b/lib/server/identity/host/ola-training.ts
+new file mode 100644
+--- /dev/null
++++ b/lib/server/identity/host/ola-training.ts
+@@ -0,0 +1,30 @@
++import { createHmac, timingSafeEqual } from 'node:crypto';
++import type { OwnerAuthMethod } from '@/lib/server/identity';
++
++/** Private server-to-server identity. Never expose bridge credentials to browsers. */
++export function olaTrainingAuthentication(secret: string): OwnerAuthMethod {
++  if(secret.length<32)throw new Error('OLA_BRIDGE_SECRET must be at least 32 characters');
++  const consumed=new Map<string,number>();
++  const recognizes=(ownerId:string)=>/^ola:tenant:[a-zA-Z0-9_-]{1,128}$/.test(ownerId);
++  return {
++    name:'ola-training',
++    async authenticate(req) {
++      const raw=req.headers.get('x-ola-bridge');
++      if(!raw)return {status:'not-applicable'};
++      try {
++        if(raw.length>2048)return {status:'invalid'};
++        const [encoded,signature,...rest]=raw.split('.');if(rest.length||!encoded||!signature)return {status:'invalid'};
++        const expected=createHmac('sha256',secret).update(encoded).digest();const actual=Buffer.from(signature,'base64url');
++        if(actual.length!==expected.length||!timingSafeEqual(actual,expected))return {status:'invalid'};
++        const value=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));const now=Math.floor(Date.now()/1000);
++        const url=new URL(req.url||'http://invalid');
++        if(value.v!==1||!recognizes(value.ownerId)||value.method!==req.method||value.path!==url.pathname+url.search||!Number.isInteger(value.exp)||value.exp<now||value.exp>now+60||typeof value.nonce!=='string'||!/^[-a-zA-Z0-9]{1,128}$/.test(value.nonce))return {status:'invalid'};
++        for(const [nonce,expires] of consumed)if(expires<now)consumed.delete(nonce);
++        if(consumed.has(value.nonce)||consumed.size>=10000)return {status:'invalid'};
++        consumed.set(value.nonce,value.exp);
++        return {status:'authenticated',principal:{ownerId:value.ownerId,kind:'service',roles:new Set<string>(),assurance:'verified',channel:'ola-training'}};
++      } catch{return {status:'invalid'};}
++    },
++    describeStoredOwner(ownerId){return recognizes(ownerId)?{kind:'service',roles:new Set<string>()}:undefined;},
++  };
++}
+

@@ -1,0 +1,276 @@
+{
+  "note": "由 `node scripts/openmaic-vendor.mjs export` 生成，请勿手改。人读的补丁说明见 shared/openmaic-baseline.json，重建步骤见 vendor/openmaic/README.md。",
+  "snapshotPath": "OpenMAIC",
+  "upstream": {
+    "repository": "https://github.com/THU-MAIC/OpenMAIC",
+    "commit": "ecb940c136cc5b4ea56dc81b2505e64eff1dea29"
+  },
+  "patch": "vendor/openmaic/patches/ola-local.patch",
+  "consumed": {
+    "workspace": ["dsl", "editor", "generation", "renderer", "storage"],
+    "declaredByHost": ["dsl", "editor", "generation", "renderer"],
+    "workspaceOnly": ["storage"]
+  },
+  "volume": {
+    "trackedFiles": 4008,
+    "trackedBytes": 129013627,
+    "snapshotFiles": 3586,
+    "snapshotBytes": 123578601
+  },
+  "patchedFiles": [
+    {
+      "path": ".env.example",
+      "sha256": "fbed97c453ab44dfcee77c4a3ba89775353bd6aae1c54928144b72f65b74549a",
+      "bytes": 36607,
+      "added": 4,
+      "removed": 0
+    },
+    {
+      "path": "instrumentation.ts",
+      "sha256": "59a246973e9da666dd643d31b235a1b769f27ffa4dacd735d829a341ad0c274c",
+      "bytes": 14658,
+      "added": 8,
+      "removed": 0
+    },
+    {
+      "path": "middleware.ts",
+      "sha256": "c3b5f4eea9fe5d87fe79c7596bb4554b44cbdcf3ba460a80e541bdda756205fd",
+      "bytes": 3465,
+      "added": 9,
+      "removed": 0
+    },
+    {
+      "path": "packages/@openmaic/generation/src/interactive-post-processor.ts",
+      "sha256": "b72a8c714afbabc098452375a26816b246f83147b22a2e7ce77f1c6231b70751",
+      "bytes": 5244,
+      "added": 2,
+      "removed": 2
+    },
+    {
+      "path": "packages/@openmaic/generation/src/scene-generator.ts",
+      "sha256": "269fbbe06a60b2de79e6989df79a0755ec0b35a739bac79bfc7686cb97d1de96",
+      "bytes": 72680,
+      "added": 6,
+      "removed": 1
+    },
+    {
+      "path": "packages/@openmaic/generation/test/interactive-post-processor.test.ts",
+      "sha256": "13996ffb202076317f7de6d948af184ae6a01deff42266022d7908c3c0d6b393",
+      "bytes": 1745,
+      "added": 5,
+      "removed": 0
+    },
+    {
+      "path": "packages/@openmaic/generation/test/scene-content-output-failures.test.ts",
+      "sha256": "0b0492e376d7ed249e075d7eccc2410bed46b6b5c7296dbdf4156b30b423eabe",
+      "bytes": 6136,
+      "added": 7,
+      "removed": 0
+    },
+    {
+      "path": "packages/@openmaic/renderer/src/SlideCanvas.tsx",
+      "sha256": "6e81f3b421a9f67a89c68c0d6dc1709ba5b8d635cb9aee916fe6848160bf29e3",
+      "bytes": 10237,
+      "added": 5,
+      "removed": 0
+    },
+    {
+      "path": "packages/@openmaic/renderer/src/SlideElement.tsx",
+      "sha256": "85e1659df15477c79acaf758297961961d8616970e9ee22cef8825ed0083f7a2",
+      "bytes": 6511,
+      "added": 7,
+      "removed": 1
+    },
+    {
+      "path": "packages/@openmaic/renderer/src/context.tsx",
+      "sha256": "aaf51c90166162355f2f829d23bf1f5c053e54e457d420eb082f6f05e8ae0bfe",
+      "bytes": 2057,
+      "added": 3,
+      "removed": 0
+    },
+    {
+      "path": "packages/@openmaic/renderer/src/elements/audio/BaseAudioElement.tsx",
+      "sha256": "d9d7419bb24ca373b70dff8d0750fdc668f510f59bf133b31e9efb5d2574cea9",
+      "bytes": 2989,
+      "added": 5,
+      "removed": 4
+    },
+    {
+      "path": "packages/@openmaic/renderer/src/elements/code/BaseCodeElement.tsx",
+      "sha256": "09688fbe2b7a11c1a49db858e2c61e3b37d286df742cd50dd236c22b9a1f2c9f",
+      "bytes": 21836,
+      "added": 38,
+      "removed": 22
+    },
+    {
+      "path": "packages/@openmaic/renderer/src/snapshot/katex-fonts-embed.ts",
+      "sha256": "9dbb63e010afde6b30342643c29f139686e0390a4dc8c5d6cd0ab1feb6283476",
+      "bytes": 349267,
+      "added": 1,
+      "removed": 1
+    }
+  ],
+  "modeOnlyFiles": [
+    {
+      "path": "render-service/scripts/egress-smoke.sh",
+      "sha256": "d47d1431babf1d0f1d9a136a18528d57a1aad0b53b5a4d5cb1fbac98341ac204",
+      "bytes": 2023
+    },
+    {
+      "path": "scripts/ci-run-parallel.sh",
+      "sha256": "6f3b55dbc61d0a4e6594e1617e1cd422f4198bbcf2c6e7b3ee90bca0b9a5fd33",
+      "bytes": 1156
+    }
+  ],
+  "binaryFiles": [
+    {
+      "path": "public/avatars/assist-2.png",
+      "sha256": "13f4bc5b5bb8d7ba440daba8b77be894140ee81e5267f9a3c8a8e8a85b1b759f",
+      "bytes": 9665
+    },
+    {
+      "path": "public/avatars/assist.png",
+      "sha256": "62e1c2a8ccd91f0f641e23da5d97c1baa5fb91f3e42528b55250908ec39c168e",
+      "bytes": 8548
+    },
+    {
+      "path": "public/avatars/clown-2.png",
+      "sha256": "e83bc0731778c160a9197e604ebc3e57bca54c4b933ab5452b87ccfed54d1ed0",
+      "bytes": 13871
+    },
+    {
+      "path": "public/avatars/clown.png",
+      "sha256": "6748dac2fd2a25ae6b3c38d1abadc1729ca3d7afb77ea6f2d92f02faa1dc8e15",
+      "bytes": 9506
+    },
+    {
+      "path": "public/avatars/curious-2.png",
+      "sha256": "35f9e48559c8c9f922262553d636bcce3fd3311782378baaaad9b9806292f872",
+      "bytes": 16718
+    },
+    {
+      "path": "public/avatars/curious.png",
+      "sha256": "16f630d23b2f96b0247fce38779cc6a6e7c30dba59c6c5b9826996ff94d5069a",
+      "bytes": 8830
+    },
+    {
+      "path": "public/avatars/note-taker-2.png",
+      "sha256": "be439d3237d4b8f426a8337262b17940de264a27896d42434b6848c0c0781469",
+      "bytes": 10561
+    },
+    {
+      "path": "public/avatars/note-taker.png",
+      "sha256": "329622c18fcce2f9d97d07f4d5472171ee5431ad1f187c7c0cfa470fdce6afa4",
+      "bytes": 9598
+    },
+    {
+      "path": "public/avatars/teacher-2.png",
+      "sha256": "6aaae825ef97945fb524562aef4515cac60199aa390f666ed5dc54ae0335c5d0",
+      "bytes": 10026
+    },
+    {
+      "path": "public/avatars/teacher.png",
+      "sha256": "88fa0e1aa05440c7102480253630867fb29d2734a25b4c7a86e8121fa590b0a4",
+      "bytes": 1045093
+    },
+    {
+      "path": "public/avatars/thinker-2.png",
+      "sha256": "1fcff41e4a1cb0bbf75248bae518b4399c23d57df1e62b686d8541589118cbaa",
+      "bytes": 13116
+    },
+    {
+      "path": "public/avatars/thinker.png",
+      "sha256": "772bb47340922c3fe8083f8df64a9852c8a48cb4ebbb4ffe3d197d5d86d3867a",
+      "bytes": 8913
+    },
+    {
+      "path": "public/avatars/user.png",
+      "sha256": "0a9def787ed03d76e13a62156ddbaebc02852f59ad93ff0a470764b86a465e7d",
+      "bytes": 6976
+    }
+  ],
+  "newFiles": [
+    {
+      "path": "lib/server/identity/host/ola-training.ts",
+      "sha256": "d5462be6ea79703b8ca002d1dfec60775999d886e53382d9cf1ed205be16e4af",
+      "bytes": 2088
+    }
+  ],
+  "modeChanges": [
+    {
+      "path": "public/avatars/assist-2.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/assist.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/clown-2.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/clown.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/curious-2.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/curious.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/note-taker-2.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/note-taker.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/teacher-2.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/teacher.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/thinker-2.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/thinker.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "public/avatars/user.png",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "render-service/scripts/egress-smoke.sh",
+      "from": "100755",
+      "to": "100644"
+    },
+    {
+      "path": "scripts/ci-run-parallel.sh",
+      "from": "100755",
+      "to": "100644"
+    }
+  ]
+}

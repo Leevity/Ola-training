@@ -44,6 +44,12 @@ jobs:
       - name: Format changed files
         run: node scripts/check-format.mjs ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
 
+      # Vendored upstream snapshot: the local patch register must stay consistent with the
+      # tracked snapshot, and the snapshot must not grow. This runs without `OpenMAIC/.git`
+      # (a fresh checkout never has it), because it compares root-repo blobs only.
+      - name: Check OpenMAIC patch register
+        run: pnpm run openmaic:check
+
       - name: Build backend and frontends
         run: pnpm --filter ola-training-backend build && pnpm --filter ola-training-admin build && pnpm --filter ola-training-learner build && pnpm --filter ola-training build
 
