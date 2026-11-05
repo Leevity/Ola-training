@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { Database } from './db.ts';
+import type { Database, Row } from './db.ts';
 import { bad, conflict, missing } from './errors.ts';
 import { orgAudit } from './org.ts';
 import { orgFromRequest } from './orgs.ts';
@@ -210,7 +210,7 @@ export async function registerOperations(app: FastifyInstance, db: Database) {
   app.get('/api/operations/banners', async (req) => publicHome(db, req.actor!.tenantId));
 }
 
-const mapNotice = (r: Record<string, any>) => ({
+const mapNotice = (r: Row) => ({
   id: r.id,
   title: r.title,
   body: r.body,

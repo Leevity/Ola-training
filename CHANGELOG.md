@@ -1,5 +1,18 @@
 # 更新记录
 
+## 2026-11-05（第十批）— 后端类型边界收敛：`backend/src` 的 `any` 从 81 处降到 1 处，并把这条口径变成一条命令
+
+- **先纠一处口径**。`docs/REFACTOR_PLAN.md` 一直写「`backend/src` 共 75 处 `any`」，但这个数复现不出来——它没说明是否数注释、是否数 `many`、是否含未跟踪草稿。本轮把口径固化成 `scripts/count-any.mjs`：剥掉注释（块注释先摘、行注释后摘，`https://` 那种前面是冒号的双斜杠不当注释起点）、只按独立单词匹配、只统计 git 跟踪的源码。同一把尺子量出来是 `origin/main` **81 处 / 16 文件** → 本批基线 `b8737e5` **60 处 / 25 文件** → 工作副本 **1 处 / 1 文件**。计划目标「< 30」达成，而「改造前是多少」从此是一条命令的输出，不是一句文档。
+- **`any` 的真实代价不在可读性，在静默失败**。四类落点各按各自的可证性处理，没有一把梭：
+  - **① 上游 JSON：`unknown` + 逐键收窄**。新增 `backend/src/json-value.ts`（`isRecord`/`recordOf`/`listOf`/`numberOf`/`stringOf`）。改的是整条生成链路（`generation/index.ts` 的 `scene.id || randomUUID()` 那套短路顺序原样保留）、ASR/TTS 响应（`voice/openai-compatible.ts` 的 `verbose_json`：`words → segments → text` 三级回落、`duration × 1000`、`no_speech_prob` 转置信度）、助手检索结果（`portal/helpers.ts` 的 `filterAssistantResult`）、训练评分（`learning/training.ts` 的 `extractJson` 返回类型从 `any` 改成 `unknown`，`score` 只在 `Number.isFinite` 时才落库）、OpenMAIC 桥（`integration.ts` 新增 `runOf()`，`data.run → run → data → 整体` 的原有回落顺序显式写出来）。以前读错一个键名不报错，`undefined` 直接进库；现在取值必须承认来源不可信。
+  - **② 数据库行：`Row`，不是 `unknown`**。`db.ts` 的 `Row = Record<string, any>` 是全部查询结果共同的边界类型，保留它并把 `accounts/operations/org-tasks/org/orgs/platform/course-assets` 里散写的 `Record<string, any>` 全部换成它——同一件事，一个名字。这条预算里唯一剩下的那处 `any` 就在这里。
+  - **③ HTTP 边界：`unknown` 由既有助手收口**。Fastify 的 `req.params`/`req.body` 本来就是 `unknown`，`schemas.ts` 的 `pathValue`/`pathId`/`bodyValue`/`fieldValue` 负责收窄，本轮把还剩的 `as any` 跨法改成走助手（`auth.ts` 的 `tenantId`、`material-parser.ts`/`task-reports.ts` 的 `pathId(req.params)`、`classroom-runtime.ts` 的 `coordinates(params: unknown)`）。
+  - **④ 契约声明只写上游真正保证的东西**。`maic-contract.ts` 的 `ValidatedScene` 只声明 `validateScene` 承诺的字段（`id`/`stageId`/`type`/`content.canvas`），`elements` 与 `viewport` 的类型仍由本文件自己校验——因为 `@openmaic/dsl` 不保证它们；把上游不保证的字段写进类型，等于把契约的强度换成注释的强度。
+- **两处刻意改得比原来更稳**（不是等价搬运，逐点核对后有意为之）：`filterAssistantResult` 遇到库里为空的旧结果不再抛错；引用的 `id` 或 `version` 不可用时直接跳过该来源，不再发起一次注定为空的查询。`net.LookupFunction` 替掉 `outbound.ts` 里 DNS 固定回调上的 `as any`——那是标准库自带的类型，不是新写的窄化。
+- **口径进护栏**。基线 `backend/src/any-budget.json` 逐文件点名（`rows` 里每处都有理由），`count-any.mjs` 三条一起判：总数只许变短、已登记文件只许变短、冒出新文件一律违规——只数总数的话，「A 文件清 3 处、B 文件加 3 处」也算收敛。`pnpm run any-budget:check` 插进 `verify` 链（格式之后、令牌之前）与 `.github/workflows/verify.yml`。护栏是 `backend/tests/any-budget.test.ts`（8 例）：一律走 CLI 而不 import 内部函数（判据属于命令的行为，不属于实现），钉住「注释里的不算、代码里的那处必须算」「many／anything 不算、`Record<string, any>`／`any[]`／`as any` 都算」「跨行块注释整段摘掉」「把上限压低必须真的以 1 退出」「名册外的文件必须被点名」「未知参数直接拒绝」，以及同一口径能统计历史版本。测试目录里另有 96 处 `any`（夹具的构造成本低于收益），不在这条预算口径内，脚本用范围说明这件事而不是假装它不存在。
+- **顺带修掉第九批留下的一条自失效用例**。`packages/classroom-ui/test/design-tokens.test.mjs` 的 HEAD 重放断言写的是「接入数 > 30」，它只在圆角字面量还留在 HEAD 里时为真；`b8737e5` 把那 54 处提交之后，重放只剩 0 处，用例必红——一条依赖 git 历史的断言会在历史前进时自己失效。现在它断言幂等（`replayedSizes === 0`，非 0 说明接入没在 HEAD 里或工作副本退回字面量），机制覆盖移到一条合成语料用例：同一批声明在真令牌表下只有圆角被接走，`font-size: 13px`、`min-height: 44px`、`padding: 10px` 必须保持字面量。覆盖面从此与提交历史无关。
+- **基线**：`pnpm verify` 全链退出码 0，305 例全绿（后端 137、管理端 19、PC 学员端 11、共享课堂 51、H5 36、管理端 UI 25、PC 学员端 UI 26）；`backend` `tsc --noEmit` 通过；`any-budget:check`、`design-tokens:check`、`openmaic:check`、格式门禁（新增文件全部受管）均绿；`pnpm test:e2e` 按约定未运行。本批未推送、未开 PR。
+
 ## 2026-11-05（第九批）— 设计令牌的第二轨：排版维度按「能不能证明角色」落地，能接的接、不能证的进棘轮
 
 - **第八批只收了颜色，风险第 3 条的「排版同样失控」这批改掉了判据**。字号与间距比颜色更失控：`font-size` 就地写 851 处摊在 32 个值上、`border-radius` 318 处摊在 22 个值上（最大的 `--radius` 值也只占 54 处）、`min-height`／`min-width` 201 处摊在 83 个值上、padding／margin／gap 的 1869 处全是字面量。但把它们接进令牌用的不能是颜色那套判据，因为**可证性不一样**：颜色的语义由属性类别说全（`background:` 要面、`color:` 要字，同一个 `#ffffff` 落哪枚令牌不需要猜），而 `--body` 指的是「正文这一档」这个**角色**，`font-size: 14px` 只说明这里量出来是 14px。

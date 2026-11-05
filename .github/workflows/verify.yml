@@ -44,6 +44,12 @@ jobs:
       - name: Format changed files
         run: node scripts/check-format.mjs ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
 
+      # Backend `any` budget: comment-stripped, word-boundary count over git-tracked sources,
+      # registered per file. The total may only go down, a registered file may not rise, and a
+      # file that is not in the register cannot appear at all.
+      - name: Check backend any budget
+        run: pnpm run any-budget:check
+
       # Design tokens: every literal that already equals a shared token (or is within
       # ΔE<1 of one, i.e. the same colour written by hand twice) must be a var(), the
       # compatibility aliases must be gone, and the per-file count of off-palette

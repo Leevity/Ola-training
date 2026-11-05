@@ -2,7 +2,7 @@ import type { Actor } from './auth.ts';
 import type { Queryable } from './db.ts';
 import type { Audience } from '../../shared/audience.ts';
 import { audienceAllows } from '../../shared/audience.ts';
-import { bad } from './errors.ts';
+import { bad, HttpError } from './errors.ts';
 export function courseVisible(a:Actor,course:{tenantId?:string;audience?:Audience}){return (!course.tenantId||course.tenantId===a.tenantId)&&audienceAllows(course.audience,a);}
 export async function validateAudience(tx:Queryable,tenantId:string,audience:Audience){
  if(new Set(audience.memberIds).size!==audience.memberIds.length||new Set(audience.departments).size!==audience.departments.length)throw bad('可见范围不能重复');
@@ -21,6 +21,6 @@ export async function knowledgeVisible(tx:Queryable,a:Actor,knowledge:{id:string
   SELECT 1 FROM task_items i JOIN tasks t ON t.tenant_id=i.tenant_id AND t.id=i.task_id JOIN assignments x ON x.tenant_id=i.tenant_id AND x.task_id=i.task_id
   WHERE i.tenant_id=v.tenant_id AND i.course_id=v.course_id AND i.course_version=v.version AND x.member_id=$3 AND t.status='published' AND t.start_date<=CURRENT_DATE AND t.due_date>=CURRENT_DATE))`,[a.tenantId,knowledge.id,a.memberId])).rows;
  const {accessible}=await import('./learning/index.ts');
- for(const row of rows){try{await accessible(tx,a,row.course_id,row.version);return true;}catch(e){if(![403,404].includes((e as any).status))throw e;}}
+ for(const row of rows){try{await accessible(tx,a,row.course_id,row.version);return true;}catch(e){const status=e instanceof HttpError?e.status:undefined;if(status!==403&&status!==404)throw e;}}
  return false;
 }

@@ -2,7 +2,7 @@
 
 环境：Node.js 22.19+，pnpm 10.26.2。根目录执行 `pnpm install --frozen-lockfile`，然后 `pnpm build`。`pnpm test` 运行业务后端、管理端、PC学员端、共享课堂安全及H5/共享SDK的回归测试。
 
-`pnpm verify` 之外还有两道内容门禁，都在同一条链里：`pnpm run design-tokens:check` 核对三端色值确实走 `shared/design-tokens.css` 的令牌（可接入的必须写成 `var()`、端上不得把共享令牌重定义成异值、色板外的字面量按 `shared/design-tokens.baseline.json` 逐文件只许下降），改颜色用 `pnpm run design-tokens:apply`，长尾下降后用 `pnpm run design-tokens:baseline` 收紧基线；`pnpm run openmaic:check` 核对内置上游快照的本地改动与登记件是否分叉。
+`pnpm verify` 之外还有三道内容门禁，都在同一条链里：`pnpm run design-tokens:check` 核对三端色值确实走 `shared/design-tokens.css` 的令牌（可接入的必须写成 `var()`、端上不得把共享令牌重定义成异值、色板外的字面量按 `shared/design-tokens.baseline.json` 逐文件只许下降），改颜色用 `pnpm run design-tokens:apply`，长尾下降后用 `pnpm run design-tokens:baseline` 收紧基线；`pnpm run openmaic:check` 核对内置上游快照的本地改动与登记件是否分叉；`pnpm run any-budget:check` 核对 `backend/src` 的 `any` 没有变多（口径为剥注释后按独立单词计数，只数 git 跟踪源码，基线 `backend/src/any-budget.json` 逐文件点名，总数／单文件／新文件三条都只许变短），用 `node scripts/count-any.mjs --ref <rev>` 查历史版本的同一口径，长尾下降后 `--write` 收紧基线。
 
 根 `pnpm-lock.yaml` 是当前业务项目依赖的唯一锁文件；四个应用旧 npm 锁文件已移除。OpenMAIC 自身的独立锁文件仍保留用于其上游开发，不用于本项目构建。不要在子应用运行 `npm install` 或 `npm ci`，因为后端本地依赖使用 `workspace:*`。
 

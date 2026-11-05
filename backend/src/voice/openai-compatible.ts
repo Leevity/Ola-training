@@ -1,4 +1,5 @@
 import { HttpError } from '../errors.ts';
+import { listOf, numberOf, recordOf, stringOf } from '../json-value.ts';
 import { voiceMessages, postOutbound } from '../outbound.ts';
 import type { Config } from '../config.ts';
 import type { AsrProvider, TtsProvider } from './provider.ts';
@@ -99,48 +100,50 @@ export async function transcribe(
     messages: voiceMessages,
     maxResponseBytes: 4 * 1024 * 1024,
   });
-  let value: any;
+  let parsed: unknown;
   try {
-    value = JSON.parse(response.bytes.toString('utf8'));
+    parsed = JSON.parse(response.bytes.toString('utf8'));
   } catch {
     throw new HttpError(502, 'VOICE_INVALID_RESPONSE', '语音识别服务未返回有效结果');
   }
-  const segments: TranscriptSegment[] = Array.isArray(value?.segments)
-    ? value.segments.map((s: any) => ({
-        start: Number.isFinite(s?.start) ? s.start : undefined,
-        end: Number.isFinite(s?.end) ? s.end : undefined,
-        text: typeof s?.text === 'string' ? s.text : undefined,
-        no_speech_prob: Number.isFinite(s?.no_speech_prob) ? s.no_speech_prob : undefined,
-        avg_logprob: Number.isFinite(s?.avg_logprob) ? s.avg_logprob : undefined,
-        words: Array.isArray(s?.words)
-          ? s.words.map((w: any) => ({
-              word: String(w?.word ?? ''),
-              start: Number.isFinite(w?.start) ? w.start : undefined,
-              end: Number.isFinite(w?.end) ? w.end : undefined,
-              confidence: Number.isFinite(w?.confidence) ? w.confidence : undefined,
-            }))
-          : undefined,
-      }))
-    : [];
-  const words: TranscriptWord[] = Array.isArray(value?.words)
-    ? value.words.map((w: any) => ({
-        word: String(w?.word ?? ''),
-        start: Number.isFinite(w?.start) ? w.start : undefined,
-        end: Number.isFinite(w?.end) ? w.end : undefined,
-        confidence: Number.isFinite(w?.confidence) ? w.confidence : undefined,
-      }))
+  // 识别服务的响应形状由供应商决定：分段、词级时间戳、时长都可能缺席，逐字段收窄，缺就是 undefined。
+  const value = recordOf(parsed);
+  const wordOf = (raw: unknown): TranscriptWord => {
+    const w = recordOf(raw);
+    return {
+      word: String(w.word ?? ''),
+      start: numberOf(w.start),
+      end: numberOf(w.end),
+      confidence: numberOf(w.confidence),
+    };
+  };
+  const segments: TranscriptSegment[] = listOf(value.segments).map((raw) => {
+    const s = recordOf(raw);
+    return {
+      start: numberOf(s.start),
+      end: numberOf(s.end),
+      text: stringOf(s.text),
+      no_speech_prob: numberOf(s.no_speech_prob),
+      avg_logprob: numberOf(s.avg_logprob),
+      words: Array.isArray(s.words) ? listOf(s.words).map(wordOf) : undefined,
+    };
+  });
+  const words: TranscriptWord[] = Array.isArray(value.words)
+    ? listOf(value.words).map(wordOf)
     : segments.flatMap((s) => s.words ?? []);
+  const rawText = stringOf(value.text);
   const text =
-    typeof value?.text === 'string'
-      ? value.text.trim()
-      : segments
+    rawText === undefined
+      ? segments
           .map((s) => s.text ?? '')
           .join('')
-          .trim();
-  const reported = Number.isFinite(value?.duration) ? Number(value.duration) * 1000 : undefined;
+          .trim()
+      : rawText.trim();
+  const reportedDuration = numberOf(value.duration);
+  const reported = reportedDuration === undefined ? undefined : reportedDuration * 1000;
   return {
     text,
-    language: typeof value?.language === 'string' ? value.language : undefined,
+    language: stringOf(value.language),
     durationMs: durationMs ?? reported ?? 0,
     words,
     segments,

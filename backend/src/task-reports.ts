@@ -4,14 +4,15 @@ import type { Actor } from "./auth.ts";
 import { requireTenant } from "./auth.ts";
 import type { Database } from "./db.ts";
 import { forbidden, missing, HttpError } from "./errors.ts";
-import { id } from "./schemas.ts";
+import type { CourseContent } from "./learning/types.ts";
+import { pathId } from "./schemas.ts";
 import { iso } from "./store.ts";
 
 export async function registerTaskReports(app: FastifyInstance, db: Database) {
   const readReport = async (req: FastifyRequest, exporting = false) => {
     const a = requireTenant(req);
     if (!["企业管理员", "部门管理员"].includes(a.role)) throw forbidden();
-    const taskId = id.parse((req.params as any).id),
+    const taskId = pathId(req.params),
       pagination = exporting
         ? { limit: 10000, offset: 0 }
         : z
@@ -73,7 +74,12 @@ export async function readTaskReport(
       )
     ).rows;
     const versions = (
-      await tx.query(
+      await tx.query<{
+        course_id: string;
+        course_version: number;
+        position: number;
+        content: CourseContent | null;
+      }>(
         "SELECT i.course_id,i.course_version,i.position,v.content FROM task_items i LEFT JOIN course_versions v ON v.tenant_id=i.tenant_id AND v.course_id=i.course_id AND v.version=i.course_version WHERE i.tenant_id=$1 AND i.task_id=$2 ORDER BY i.position",
         [a.tenantId, taskId],
       )
@@ -103,7 +109,12 @@ export async function readTaskReport(
         [a.tenantId, memberIds, taskId],
       )
     ).rows;
-    const match = (rows: any[], m: string, c: any) =>
+    // 四条明细查询按「成员×课程版本」回到同一门课上；行形状各自不同，只要求这三列可比。
+    const match = <T extends { member_id?: string; course_id?: string; course_version?: number }>(
+      rows: T[],
+      m: string,
+      c: { course_id: string; course_version: number },
+    ) =>
       rows.filter(
         (r) =>
           r.member_id === m &&
@@ -113,7 +124,11 @@ export async function readTaskReport(
     const latest = (dates: unknown[]) => {
       const valid = dates
         .filter(Boolean)
-        .map((value) => new Date(value as any).getTime())
+        .map((value) =>
+          value instanceof Date
+            ? value.getTime()
+            : new Date(typeof value === "number" ? value : String(value)).getTime(),
+        )
         .filter(Number.isFinite);
       return valid.length ? new Date(Math.max(...valid)).toISOString() : null;
     };
@@ -136,8 +151,8 @@ export async function readTaskReport(
             e = match(exams, member.id, c),
             t = match(training, member.id, c),
             r = match(runtime, member.id, c);
-          const expected = (course?.lessons || []).map((l: any) => l.id),
-            done = expected.filter((lessonId: string) =>
+          const expected = (course?.lessons || []).map((l) => l.id),
+            done = expected.filter((lessonId) =>
               p.some((row) => row.lesson_id === lessonId),
             ).length;
           const complete =

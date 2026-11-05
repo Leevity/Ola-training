@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Database } from './db.ts';
+import type { Database, Row } from './db.ts';
 import { bad, missing } from './errors.ts';
 import { orgAudit } from './org.ts';
 import { orgFromRequest } from './orgs.ts';
@@ -264,7 +264,7 @@ async function resolveGroups(db: Database, orgId: string, memberIds: string[], g
   return [...new Set([...memberIds, ...fromGroups])];
 }
 
-const mapGroup = (r: Record<string, any>) => ({
+const mapGroup = (r: Row) => ({
   id: r.id,
   name: r.name,
   members: (r.member_ids as string[]).length,
@@ -272,4 +272,4 @@ const mapGroup = (r: Record<string, any>) => ({
   createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
 });
 
-const mapTemplate = (r: Record<string, any>) => ({ id: r.id, name: r.name, ...r.data });
+const mapTemplate = (r: Row) => ({ id: r.id, name: r.name, ...r.data });

@@ -1,5 +1,5 @@
 import type { FastifyRequest } from 'fastify';
-import type { Queryable } from './db.ts';
+import type { Queryable, Row } from './db.ts';
 import type { Actor } from './auth.ts';
 import { HttpError, missing } from './errors.ts';
 
@@ -117,7 +117,7 @@ export async function switchSessionTenant(
   ]);
 }
 
-export const mapOrg = (r: Record<string, any>) => ({
+export const mapOrg = (r: Row) => ({
   id: r.id,
   name: r.name,
   code: r.code,
@@ -130,7 +130,7 @@ export const mapOrg = (r: Record<string, any>) => ({
   createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
 });
 
-export const mapOrgMember = (r: Record<string, any>) => ({
+export const mapOrgMember = (r: Row) => ({
   id: r.id,
   orgId: r.org_id,
   accountId: r.account_id,

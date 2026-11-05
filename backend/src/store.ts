@@ -6,7 +6,7 @@ import { conflict, missing } from './errors.ts';
 import { z } from 'zod';
 /** 列表分页参数：默认仍返回整页快照（旧调用方不带参），上限 500 防止一次拉空整表。 */
 export const pageQuery=z.object({limit:z.coerce.number().int().min(1).max(500).default(200),offset:z.coerce.number().int().min(0).max(100000).default(0),query:z.string().trim().max(120).optional()});
-export const iso=(v:any)=>v instanceof Date?v.toISOString():String(v);
+export const iso=(v:unknown)=>v instanceof Date?v.toISOString():String(v);
 /** 历史页的状态筛选：逗号分隔多个状态，整体带前导 `-` 表示「除这些以外」。 */
 export const statusFilter=(raw?:string)=>{
  if(!raw)return {statuses:null,excluded:false};

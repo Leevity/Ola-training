@@ -5,6 +5,7 @@ import { requireTenant } from '../auth.ts';
 import { requireAdmin } from '../auth.ts';
 import { bad, conflict, missing, HttpError } from '../errors.ts';
 import { id } from '../schemas.ts';
+import { listOf, recordOf } from '../json-value.ts';
 import { mutate, pageQuery, statusFilter } from '../store.ts';
 import type { Database, Queryable } from '../db.ts';
 import type { Actor } from '../auth.ts';
@@ -146,7 +147,8 @@ async function recognize(
   return { transcript, latencyMs, adapter: asr.adapter, model: asr.model };
 }
 
-function extractJson(text: string): any {
+/** 模型回复里的 JSON 片段。返回 unknown：形状只由提示词约束，调用点必须逐键收窄。 */
+function extractJson(text: string): unknown {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start < 0 || end <= start) return null;
@@ -629,11 +631,10 @@ export async function registerTrainingRoutes(app: FastifyInstance, db: Database,
       model: provider.model,
       characters: reply.length + transcriptText.length,
     });
-    const parsed = extractJson(reply);
-    const content =
-      parsed && Number.isFinite(Number(parsed.score))
-        ? Math.max(0, Math.min(100, Math.round(Number(parsed.score))))
-        : null;
+    const parsed = recordOf(extractJson(reply));
+    const content = Number.isFinite(Number(parsed.score))
+      ? Math.max(0, Math.min(100, Math.round(Number(parsed.score))))
+      : null;
     if (content === null)
       throw new HttpError(502, 'AI_INVALID_RESPONSE', '模型未返回可解析的评分结果，请重试');
     const weights = settings.weights ?? DEFAULT_WEIGHTS;
@@ -641,19 +642,22 @@ export async function registerTrainingRoutes(app: FastifyInstance, db: Database,
     const autoScore = {
       content: {
         score: content,
-        breakdown: Array.isArray(parsed.breakdown)
-          ? parsed.breakdown.slice(0, 20).map((entry: any) => ({
-              item: String(entry?.item ?? '').slice(0, 80),
-              score: Number.isFinite(Number(entry?.score)) ? Math.round(Number(entry.score)) : 0,
-              comment: String(entry?.comment ?? '').slice(0, 80),
-            }))
-          : [],
-        keyPoints: Array.isArray(parsed.keyPoints)
-          ? parsed.keyPoints.slice(0, 20).map((entry: any) => ({
-              point: String(entry?.point ?? '').slice(0, 80),
-              hit: entry?.hit === true,
-            }))
-          : [],
+        breakdown: listOf(parsed.breakdown)
+          .slice(0, 20)
+          .map((raw) => {
+            const entry = recordOf(raw);
+            return {
+              item: String(entry.item ?? '').slice(0, 80),
+              score: Number.isFinite(Number(entry.score)) ? Math.round(Number(entry.score)) : 0,
+              comment: String(entry.comment ?? '').slice(0, 80),
+            };
+          }),
+        keyPoints: listOf(parsed.keyPoints)
+          .slice(0, 20)
+          .map((raw) => {
+            const entry = recordOf(raw);
+            return { point: String(entry.point ?? '').slice(0, 80), hit: entry.hit === true };
+          }),
       },
       pronunciation,
       fluency: Math.round(fluency),

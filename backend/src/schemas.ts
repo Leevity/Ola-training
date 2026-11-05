@@ -1,8 +1,25 @@
 import { z } from 'zod';
+import type { Multipart } from '@fastify/multipart';
 import { classroomSchema } from './maic-contract.ts';
 export const id=z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/);
+/**
+ * 路径参数在 Fastify 的类型里是 unknown：路由模板写了 `:id` 也只保证「有这个键」，值是什么要靠 schema 解析。
+ * 这里把它收成一个原语，`pathId` 是它的特例；以前各处 `req.params as any` 等于让整条路由的参数失去检查。
+ */
+export const pathValue=(params:unknown,key:string)=>(params as Record<string,unknown>|undefined|null)?.[key];
 /** Reads one validated path parameter without casting the whole params object. */
-export const pathId=(params:unknown,key='id')=>id.parse((params as Record<string,unknown>)[key]);
+export const pathId=(params:unknown,key='id')=>id.parse(pathValue(params,key));
+/**
+ * Reads one request-body field. Fastify 的类型里 body 是 unknown， multer 的字段与「期望值」这类附加键又不在
+ * 任何 schema 上，以前各处写 `as any` 等于让整条请求体失去检查。这里只承认「它是个对象、这个键还不知道是什么」，
+ * 值交给调用方已有的 zod schema 去解析——校验强度不变，但编译器不再被跳过。
+ */
+export const bodyValue=(body:unknown,key:string)=>(body as Record<string,unknown>|undefined|null)?.[key];
+/** multipart 的字段值：重复字段取第一个，文件部件没有值就当作没填。取到的值仍由调用方的 zod 负责解析。 */
+export const fieldValue=(fields:Record<string, Multipart | Multipart[] | undefined>,key:string)=>{
+ const entry=fields[key];const first=Array.isArray(entry)?entry[0]:entry;
+ return first&&first.type==='field'?first.value:undefined;
+};
 export const audienceSchema=z.object({mode:z.enum(['enterprise','departments','members']),departments:z.array(z.string().trim().min(1).max(80)).max(100).default([]),memberIds:z.array(id).max(10000).default([])});
 const text=(max=500)=>z.string().trim().max(max);
 const required=(max=80)=>text(max).min(1);

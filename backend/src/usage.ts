@@ -1,4 +1,5 @@
 import { mkdir } from 'node:fs/promises';
+import type { Queryable } from './db.ts';
 import { HttpError } from './errors.ts';
 
 /** 一次语音往返的可计量用量。记账在这里，配额拦截由 `assertVoiceQuota` 负责。 */
@@ -13,10 +14,7 @@ export type UsageEntry = {
 };
 
 /** 已用语音分钟数（TTS + ASR），保留一位小数。 */
-export async function monthlyVoiceMinutes(
-  tx: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
-  tenantId: string,
-) {
+export async function monthlyVoiceMinutes(tx: Queryable, tenantId: string) {
   const row = (
     await tx.query(
       `SELECT COALESCE(sum(audio_ms),0) AS ms FROM usage_events
@@ -31,11 +29,7 @@ export async function monthlyVoiceMinutes(
  * 超配额必须显式拒绝，不静默降级成文字模式：管理员关掉额度后学员会以为语音坏了。
  * `monthlyMinutes=0` 表示不限，便于试用期与内部环境。
  */
-export async function assertVoiceQuota(
-  tx: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
-  tenantId: string,
-  monthlyMinutes: number,
-) {
+export async function assertVoiceQuota(tx: Queryable, tenantId: string, monthlyMinutes: number) {
   if (monthlyMinutes <= 0) return;
   const used = await monthlyVoiceMinutes(tx, tenantId);
   if (used >= monthlyMinutes)
@@ -70,10 +64,7 @@ export type UsageSummary = {
   tokens: number;
 };
 
-export async function monthlyUsage(
-  tx: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
-  tenantId: string,
-) {
+export async function monthlyUsage(tx: Queryable, tenantId: string) {
   const rows = (
     await tx.query(
       `SELECT category,provider,model,count(*)::int AS count,COALESCE(sum(characters),0)::int AS characters,

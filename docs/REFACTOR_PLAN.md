@@ -20,22 +20,22 @@
 | P1   | 8.28 MB 死资源进入产物           | `learner/public/assets/default-avatar.png` 1.9 MB（页面实际用同目录 `.webp` 7 KB）、`course-center-hero.png` 1.1 MB ×2、`home-banner.webp`、`whale-hero.webp`、`whale-avatar.png`、`whale-header-decoration.png`，在 `learner/src`、`frontend/src`、`admin/src`、`shared/`、各 `index.html` 中零引用 | 镜像、安装包、首屏                                       |
 | P1   | shiki 全语言包进入产物           | `OpenMAIC/packages/@openmaic/renderer/src/elements/code/BaseCodeElement.tsx:14` 使用 `import('shiki')`，解析到 full bundle；`admin/dist/assets` 出现 `emacs-lisp` 790 KB、`cpp` 785 KB、`wasm` 622 KB、`wolfram`、`vue-vine` 等语言分块                                                              | `admin/dist` 320 个 JS / 12.0 MB，`learner/dist` 16.7 MB |
 | P2   | 两个学员端各自实现同一套业务界面 | `learner/src` 与 `frontend/src` 同名文件 7 个：`App.tsx`、`domain.ts`、`knowledge-download.tsx`、`main.tsx`、`pages.tsx`、`ui.tsx`、`workflows.tsx`；`ui.tsx` 已分叉（162 行 vs 290 行）；`learner/src/styles.css` 4370 行                                                                           | 一处交互改动需改两遍                                     |
-| P2   | 后端表达密度过高                 | `backend/src/learning.ts` 115 行 / 23.2 KB，其中 44 行超 200 字符；`admin.ts` 117 行 / 23.3 KB；`backend/src` 共 75 处 `any`                                                                                                                                                                         | review 与 diff 冲突成本                                  |
+| P2   | 后端表达密度过高                 | `backend/src/learning.ts` 115 行 / 23.2 KB，其中 44 行超 200 字符；`admin.ts` 117 行 / 23.3 KB；`backend/src` 共 75 处 `any`（旧口径；`node scripts/count-any.mjs --ref origin/main` 同口径实测 81 处）                                                                                              | review 与 diff 冲突成本                                  |
 | P3   | 文档腐化                         | 根目录 5 个大文档共 197 KB；`IMPLEMENTATION_STATUS.md` 41.6 KB，含十余节"最新：…（覆盖以上旧的描述）"                                                                                                                                                                                                | 无法判断当前真实状态                                     |
 | P3   | 提交历史不可追溯                 | 20 个 commit 全部标题为"优化了交互体验流程"                                                                                                                                                                                                                                                          | `git log -- <file>` 失效                                 |
 | P4   | 验收债                           | `compose.yaml` 与 4 个 Dockerfile 从未实跑；真实云模型未验收；外部 App 宿主未联调（`README.md:9`、`backend/README.md:92` 自述）                                                                                                                                                                      | 上线前一次性风险                                         |
 
 ### 度量基线（改造前）
 
-| 指标                     | 当前值               | 目标                                                                                                    |
-| ------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------- |
-| 测试套件                 | 7 个，177 项，全通过 | 保持全绿，无断言删改                                                                                    |
-| `admin/dist` JS          | 320 文件 / 12.0 MB   | ≤ 80 文件 / ≤ 3 MB                                                                                      |
-| `learner/dist` 总大小    | 16.7 MB              | ≤ 6 MB                                                                                                  |
-| `public/assets` 死资源   | 8.28 MB              | 0                                                                                                       |
-| 同名重复文件（两学员端） | 7                    | 2（仅 `App.tsx`、`main.tsx`）                                                                           |
-| `backend/src` 的 `any`   | 75                   | < 30                                                                                                    |
-| 根目录 `.md`             | 9 个                 | 5 个（README、CHANGELOG、WORKSPACE、IMPLEMENTATION_STATUS、CLASSROOM_QA），本计划与历史文档迁入 `docs/` |
+| 指标                     | 当前值                                                                               | 目标                                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| 测试套件                 | 7 个，177 项，全通过                                                                 | 保持全绿，无断言删改                                                                                    |
+| `admin/dist` JS          | 320 文件 / 12.0 MB                                                                   | ≤ 80 文件 / ≤ 3 MB                                                                                      |
+| `learner/dist` 总大小    | 16.7 MB                                                                              | ≤ 6 MB                                                                                                  |
+| `public/assets` 死资源   | 8.28 MB                                                                              | 0                                                                                                       |
+| 同名重复文件（两学员端） | 7                                                                                    | 2（仅 `App.tsx`、`main.tsx`）                                                                           |
+| `backend/src` 的 `any`   | 75（旧口径，无法复现；`node scripts/count-any.mjs --ref origin/main` 同口径实测 81） | < 30                                                                                                    |
+| 根目录 `.md`             | 9 个                                                                                 | 5 个（README、CHANGELOG、WORKSPACE、IMPLEMENTATION_STATUS、CLASSROOM_QA），本计划与历史文档迁入 `docs/` |
 
 ## P0 · 护栏（1.5 天，先做）
 
@@ -72,11 +72,11 @@
 
 不做整体重构，只立规则并对新改文件生效。
 
-| #   | 动作         | 说明                                                                                                                                                                                                                                 |
-| --- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 2.1 | 单行预算     | 路由处理器内一条语句一行；超过 80 字符的内联箭头函数抽成命名函数。先修 `learning.ts` 的 44 行超长行                                                                                                                                  |
-| 2.2 | 收敛 `any`   | 边界之外用 zod `infer` 类型替换（`schemas.ts` 已有基础）。目标 `backend/src` 从 75 降到 30 以下，优先 `learning.ts`、`admin.ts`、`portal.ts`、`store.ts`                                                                             |
-| 2.3 | 按资源拆文件 | `learning.ts` → `learning/exam.ts`、`learning/training.ts`、`learning/progress.ts`；`portal.ts` → `portal/assistant.ts`、`portal/social.ts`。**纯搬运 + 补类型，不改逻辑**，每拆一个跑一次 `pnpm --filter ola-training-backend test` |
+| #   | 动作         | 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2.1 | 单行预算     | 路由处理器内一条语句一行；超过 80 字符的内联箭头函数抽成命名函数。先修 `learning.ts` 的 44 行超长行                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 2.2 | 收敛 `any`   | **已完成（2026-11-05）**：`backend/src` 从 `origin/main` 的 81 处降到 1 处，目标 < 30 达成。边界之外不再写 `any`——JSON 与响应体统一经 `backend/src/json-value.ts`（`isRecord`/`recordOf`/`listOf`/`numberOf`/`stringOf`）逐键收窄，数据库行用 `db.ts` 的 `Row`，请求参数与响应体走 `schemas.ts` 的 `pathValue`/`bodyValue` 等边界助手，事务句柄用 `Queryable`。唯一保留的 `any` 是 `Row = Record<string, any>`（数据库行边界）。口径不再是文档里的一句话：`node scripts/count-any.mjs`（`pnpm run any-budget:check`，已进 `verify` 与 CI）剥注释后按独立单词计数，基线 `backend/src/any-budget.json` 逐文件点名，总数、单文件、新文件三条都只许变短。 |
+| 2.3 | 按资源拆文件 | `learning.ts` → `learning/exam.ts`、`learning/training.ts`、`learning/progress.ts`；`portal.ts` → `portal/assistant.ts`、`portal/social.ts`。**纯搬运 + 补类型，不改逻辑**，每拆一个跑一次 `pnpm --filter ola-training-backend test`                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 **验收**：三个热文件各 < 15 KB；后端 45 项测试全绿且未修改任何断言；`tsc --noEmit` 通过。
 
@@ -156,7 +156,7 @@ P4 验收债    视环境    上线前阻塞，与代码改造无关
 | `frontend/dist`          | —                | 105 文件 / 6.04 MB（JS 30 / 3.97 MB）                     |
 | `public/assets` 死资源   | 8.28 MB          | 0（保留 `whale-header-decoration.png`，助手组件仍在引用） |
 | 同名重复文件（两学员端） | 7                | 2（仅 `App.tsx`、`main.tsx`）                             |
-| `backend/src` 的 `any`   | 75               | 25                                                        |
+| `backend/src` 的 `any`   | 81（同口径实测） | 1（`node scripts/count-any.mjs`；旧口径曾记 25）          |
 | 根目录 `.md`             | 9 个             | 5 个                                                      |
 
 P0 验收补充：`eslint.config.mjs` + `eslint-suppressions.json` 让存量问题按文件计数冻结，新代码不得新增；`scripts/check-format.mjs` 只校验新增与本次改动文件，存量文件不做一次性重排。
@@ -164,6 +164,8 @@ P0 验收补充：`eslint.config.mjs` + `eslint-suppressions.json` 让存量问�
 P1 补充：shiki 走 `shiki/core` + 17 种显式语言 + `createJavaScriptRegexEngine`，补丁以 `[OLA PATCH]` 标注并写入 `shared/openmaic-baseline.json` 与 `WORKSPACE.md`。
 
 P2 补充：`learning.ts` → `learning/{exam,training,progress,course-access,types,index}.ts`，`portal.ts` → `portal/{assistant,social,helpers,index}.ts`，`admin.ts` 保留路由注册、资源实现移至 `admin/{courses-tasks,shared}.ts`。均为纯搬运加类型补充。
+
+P2·2.2 补充（2026-11-05）：`any` 的收敛没有走「全部换成 zod `infer`」这条路——路由入口的请求体本来就已由 zod 校验并推断，剩余绝大多数 `any` 在**模型与上游返回的 JSON**上（生成结果、ASR/TTS 响应、助手检索结果、OpenMAIC 桥），那些形状不由提示词之外的任何 schema 约束，逐处补 `infer` 等于把猜测写成类型。改法是承认未知：`backend/src/json-value.ts` 提供 `isRecord`/`recordOf`/`listOf`/`numberOf`/`stringOf` 五个收窄原语，取值时显式承认来源不可信；数据库行走 `db.ts` 的 `Row`；Fastify 的 `req.params`/`req.body` 是 `unknown`，由 `schemas.ts` 的 `pathValue`/`pathId`/`bodyValue`/`fieldValue` 收口；事务句柄统一为 `Queryable`。口径由 `scripts/count-any.mjs` 固化为一条命令（剥注释、独立单词、只数 git 跟踪源码），`--ref` 让「改造前是多少」可复查，基线逐文件点名并进 `verify` 与 CI。行为逐点核对，两处刻意改变得更稳：`filterAssistantResult` 不再因存量空结果抛错，不可用的引用 id 直接跳过而不再发起注定为空的查询。
 
 P3b 补充：新增 `packages/classroom-ui/src/learner-ui.tsx`（Loading/Empty/ErrorState/Progress/PageTitle/Modal/Cover）、`knowledge-download.tsx` 与 `learner-ui.css`；`learner/src/ui.tsx` 降为 7 行转发，H5 侧保留 `.empty` 样式与 App 宿主下载分支（通过注入 `run`）。`frontend/src` 的文件统一 `mobile-` 前缀，避免与 PC 端同名。
 

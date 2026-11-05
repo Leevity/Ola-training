@@ -7,7 +7,7 @@ import { join, posix } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { Database } from './db.ts';
 import type { Config } from './config.ts';
-import { id } from './schemas.ts';
+import { pathId } from './schemas.ts';
 import { requireContent, requireTenant, type Actor } from './auth.ts';
 import { bad, conflict, missing } from './errors.ts';
 import { getKnowledge, mapKnowledge, mutate } from './store.ts';
@@ -73,7 +73,7 @@ export async function extractMaterial(name:string,buffer:Buffer):Promise<Unit[]>
 }
 export async function registerMaterialParser(app:FastifyInstance,db:Database,config:Config){
  app.post('/api/tenants/:tenantId/knowledge/:id/parse',async req=>{
-  const a=requireTenant(req);requireContent(a);return parseKnowledge(db,config,a,a.tenantId,id.parse((req.params as any).id));
+  const a=requireTenant(req);requireContent(a);return parseKnowledge(db,config,a,a.tenantId,pathId(req.params));
  });
 }
 

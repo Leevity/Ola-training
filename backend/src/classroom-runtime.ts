@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Database } from './db.ts';
-import { id } from './schemas.ts';
+import { id, pathValue } from './schemas.ts';
 import { accessible } from './learning/index.ts';
 import { bad, conflict, missing } from './errors.ts';
 
@@ -12,7 +12,7 @@ const initial=()=>({actionIndex:0,answers:{},submitted:false,notes:{}});
 type RuntimeScene={id:string;type?:string;actions?:unknown[];content?:{questions?:{id:string}[]}};
 export async function registerClassroomRuntime(app:FastifyInstance,db:Database){
  const prefix='/api/learn/courses/:courseId/versions/:version/classroom/scenes/:sceneId/runtime';
- const coordinates=(params:any)=>({courseId:id.parse(params.courseId),version:z.coerce.number().int().positive().parse(params.version),sceneId:id.parse(params.sceneId)});
+ const coordinates=(params:unknown)=>({courseId:id.parse(pathValue(params,'courseId')),version:z.coerce.number().int().positive().parse(pathValue(params,'version')),sceneId:id.parse(pathValue(params,'sceneId'))});
  app.get(prefix,async req=>{
   const a=req.actor!,p=coordinates(req.params);const course=await accessible(db,a,p.courseId,p.version);
   if(!(course.classroom?.scenes as RuntimeScene[]|undefined)?.some(scene=>scene.id===p.sceneId))throw missing();

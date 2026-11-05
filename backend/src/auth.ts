@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Database } from './db.ts';
 import type { Config } from './config.ts';
-import { accountInput, id, loginInput } from './schemas.ts';
+import { accountInput, bodyValue, id, loginInput } from './schemas.ts';
 import { forbidden, HttpError } from './errors.ts';
 import { enforceAccountQuota } from './account-quota.ts';
 import { hashPassword, newToken, tokenHash, verifyPassword } from './auth/password.ts';
@@ -317,7 +317,7 @@ export async function registerAuth(app: FastifyInstance, db: Database, config: C
     return { ok: true };
   });
   app.post('/api/auth/switch-tenant', async (req) => {
-    const tenantId = id.parse((req.body as any)?.tenantId);
+    const tenantId = id.parse(bodyValue(req.body, 'tenantId'));
     // 与 /auth/me 的组织列表用同一份成员关系；原先这里另写了一条 org_members UNION members 的查询，
     // 既不看组织状态，也和列表各说各话。
     // 判定只看成员关系，不再按会话快照（liveSession）拒绝：申请刚通过、账号还停在停放租户时，

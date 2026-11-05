@@ -1,0 +1,7 @@
+{
+  "note": "backend/src 里 any 的只许变短基线，口径见 scripts/count-any.mjs（剥注释后按独立单词 any 计数，只数 git 跟踪的源码）。rows 逐文件点名：总数只许变短、单文件只许变短、冒出新文件一律违规。目前唯一保留的一处是 db.ts 的 Row=Record<string,any>——数据库行的边界类型，全部查询结果都由它进出，换成 unknown 只会把收窄成本摊到每个调用点。",
+  "scope": "backend/src",
+  "total": 1,
+  "files": 1,
+  "rows": [{ "file": "backend/src/db.ts", "count": 1 }]
+}

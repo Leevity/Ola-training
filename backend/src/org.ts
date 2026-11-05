@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Database } from './db.ts';
+import type { Database, Queryable, Row } from './db.ts';
 import type { Config } from './config.ts';
 import { bad, conflict, HttpError, missing } from './errors.ts';
 import { id } from './schemas.ts';
@@ -18,7 +18,7 @@ const INVITE_DAYS = 7;
 
 /** 组织端审计：租户与组织同 id，所以 audit_logs 直接可写；actions 与 mutation 保持同一粒度。 */
 export async function orgAudit(
-  tx: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
+  tx: Queryable,
   orgId: string,
   actorId: string,
   action: string,
@@ -33,7 +33,7 @@ export async function orgAudit(
   ]);
 }
 
-const mapInvitation = (r: Record<string, any>) => ({
+const mapInvitation = (r: Row) => ({
   id: r.id,
   orgId: r.org_id,
   email: r.email,
@@ -50,7 +50,7 @@ const mapInvitation = (r: Record<string, any>) => ({
         : 'pending',
 });
 
-const mapJoinRequest = (r: Record<string, any>) => ({
+const mapJoinRequest = (r: Row) => ({
   id: r.id,
   orgId: r.org_id,
   accountId: r.account_id,

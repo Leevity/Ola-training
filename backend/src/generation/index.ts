@@ -7,6 +7,19 @@ import { actorForOrg } from '../tasks-shared.ts';
 import { orgFromRequest } from '../orgs.ts';
 import { bad, conflict, HttpError, missing } from '../errors.ts';
 import { callModel, loadProvider } from '../ai-provider.ts';
+import { pathId } from '../schemas.ts';
+import { listOf, type RecordValue } from '../json-value.ts';
+
+/**
+ * 生成结果来自模型输出，形状只由提示词约束，不由类型约束。以前整条链路写 `any`，读哪个键都不会报错，
+ * 拼错一个键名就静静变成 undefined 进库。下面这个收窄函数只做一件事：未知就是未知，取值时显式承认它。
+ * 语义与原来完全一致——原来 `scene.id || randomUUID()` 的短路顺序、`content: scene.id || ''` 用的是原值
+ * 而不是补出来的 uuid，都保留下来。
+ * 这里不用 json-value 的 recordOf：classroom 整份原样入库，顶层是数组时也要照原样传下去，
+ * 而 recordOf 会把数组收成空对象。数组的展开仍用 listOf。
+ */
+const asRecord = (value: unknown): RecordValue =>
+  value && typeof value === 'object' ? (value as RecordValue) : {};
 
 export const generationKinds = ['course_outline', 'classroom', 'task', 'operation', 'report'] as const;
 type RunRow = Row;
@@ -198,15 +211,17 @@ async function applyRun(tx: Queryable, run: RunRow) {
   }
   if (run.kind === 'classroom') {
     const courseId = run.course_id ?? randomUUID();
-    const classroom = output.classroom ?? output;
-    const lessons = Array.isArray(classroom.scenes)
-      ? classroom.scenes.map((scene: any) => ({
-          id: scene.id || randomUUID(),
-          title: scene.title || '互动课时',
-          format: 'AI课堂',
-          content: scene.id || '',
-        }))
-      : [];
+    const classroom = asRecord(output.classroom ?? output);
+    const scenes = listOf(classroom.scenes);
+    const lessons = scenes.map((rawScene) => {
+      const scene = asRecord(rawScene);
+      return {
+        id: scene.id || randomUUID(),
+        title: scene.title || '互动课时',
+        format: 'AI课堂',
+        content: scene.id || '',
+      };
+    });
     await tx.query(
       "INSERT INTO courses(id,tenant_id,title,kind,category,status,version,data,origin) VALUES($1,$2,$3,'learn','AI课堂','draft',1,$4,'ai') ON CONFLICT(id) DO UPDATE SET data=$4,updated_at=now()",
       [
@@ -227,15 +242,24 @@ async function applyRun(tx: Queryable, run: RunRow) {
         }),
       ],
     );
-    for (const scene of Array.isArray(classroom.scenes) ? classroom.scenes : []) {
-      const questions =
-        scene.type === 'quiz' && Array.isArray(scene.content?.questions) ? scene.content.questions : [];
+    for (const rawScene of scenes) {
+      const scene = asRecord(rawScene);
+      const questions = scene.type === 'quiz' ? listOf(asRecord(scene.content).questions) : [];
       if (!questions.length) continue;
       const answers = Object.fromEntries(
-        questions.map((question: any) => [question.id, question.answers ?? question.answer ?? []]),
+        questions.map((rawQuestion) => {
+          const question = asRecord(rawQuestion);
+          return [question.id as PropertyKey, question.answers ?? question.answer ?? []] as [
+            PropertyKey,
+            unknown,
+          ];
+        }),
       );
       const points = Object.fromEntries(
-        questions.map((question: any) => [question.id, Number(question.points ?? 1)]),
+        questions.map((rawQuestion) => {
+          const question = asRecord(rawQuestion);
+          return [question.id as PropertyKey, Number(question.points ?? 1)] as [PropertyKey, number];
+        }),
       );
       await tx.query(
         'INSERT INTO course_scene_answers(tenant_id,course_id,course_version,scene_id,answers,points) VALUES($1,$2,1,$3,$4,$5) ON CONFLICT DO UPDATE SET answers=EXCLUDED.answers,points=EXCLUDED.points',
@@ -302,7 +326,7 @@ export async function registerGeneration(app: FastifyInstance, db: Database, con
   });
   app.get(route('/runs/:id'), async (req) => {
     const { orgId } = await orgFromRequest(req, db);
-    const id = String((req.params as any).id);
+    const id = pathId(req.params);
     const run = await getRun(db, orgId, id);
     const events = (
       await db.query(
@@ -362,7 +386,7 @@ export async function registerGeneration(app: FastifyInstance, db: Database, con
     const { orgId } = await orgFromRequest(req, db, 'manager');
     const input = reviewSchema.parse(req.body);
     return db.transaction(async (tx) => {
-      const run = await getRun(tx, orgId, String((req.params as any).id), true);
+      const run = await getRun(tx, orgId, pathId(req.params), true);
       if (!['awaiting_review', 'paused'].includes(run.state) || run.revision !== input.revision)
         throw conflict('生成任务状态已变化，请刷新后编辑');
       const row = (
@@ -379,7 +403,7 @@ export async function registerGeneration(app: FastifyInstance, db: Database, con
     const { orgId } = await orgFromRequest(req, db, 'manager');
     const input = commandSchema.parse(req.body);
     return db.transaction(async (tx) => {
-      const run = await getRun(tx, orgId, String((req.params as any).id), true);
+      const run = await getRun(tx, orgId, pathId(req.params), true);
       if (run.checkpoint?.lastCommand?.id === input.commandId) return publicRun(run, true);
       if (run.revision !== input.revision) throw conflict('生成任务已变化，请刷新后重试');
       let state = run.state;

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Database } from './db.ts';
+import type { Database, Row } from './db.ts';
 import type { Config } from './config.ts';
 import type { Actor } from './auth.ts';
 import { bad, conflict, forbidden, missing } from './errors.ts';
@@ -19,7 +19,7 @@ export const requirePlatform = (req: FastifyRequest): Actor => {
   return a;
 };
 
-const mapOrganization = (r: Record<string, any>) => ({
+const mapOrganization = (r: Row) => ({
   id: r.id,
   name: r.name,
   code: r.code,
@@ -42,7 +42,7 @@ const ORG_COUNTS = `(SELECT count(*)::int FROM org_members m WHERE m.org_id=o.id
  (SELECT max(s.last_seen_at) FROM sessions s WHERE s.tenant_id=o.id) AS last_seen_at,
  COALESCE((SELECT sum(u.audio_ms)::int FROM usage_events u WHERE u.tenant_id=o.id AND u.created_at>=date_trunc('month',now())),0) AS audio_ms`;
 
-const mapApplication = (r: Record<string, any>) => ({
+const mapApplication = (r: Row) => ({
   id: r.id,
   applicantAccountId: r.applicant_account_id,
   applicantName: r.applicant_name ?? null,

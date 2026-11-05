@@ -325,8 +325,14 @@ test('把 HEAD 版本重放 transformText，除排版外必须与当前文件逐
       `${name} 与「HEAD 重放令牌接入」的结果内容不一致：改动集里混进了令牌接入之外的东西`,
     );
   }
-  // 尺寸维度也必须真的被这条比对覆盖，否则「重放＝改动集」只守住了颜色那一半。
-  assert.ok(replayedSizes > 30, `HEAD 重放应当接入圆角令牌，实测 ${replayedSizes} 处`);
+  // 尺寸维度也要真的被这条比对覆盖。上一批接入已经进了 HEAD，所以现在重放必须是「零替换」：
+  // 大于 0 只有两种解释——HEAD 里还有该接没接的字面量，或工作副本把 var(--radius) 退回了 12px，两种都是回归。
+  // 判据本身的可用性不依赖仓库历史，改由下面那条合成语料用例守住。
+  assert.equal(
+    replayedSizes,
+    0,
+    `HEAD 重放又替换了 ${replayedSizes} 处圆角：接入没在 HEAD 里，或工作副本退回了字面量`,
+  );
   // 这条比对不能松到看不见替换差异：改令牌名、把 var() 换回异值字面量、删掉一条声明，都必须失配。
   const sample = read('packages/classroom-ui/src/assistant.css');
   const swapped = sample.replace('var(--brand)', 'var(--note)');
@@ -342,6 +348,24 @@ test('把 HEAD 版本重放 transformText，除排版外必须与当前文件逐
     '把圆角令牌换回字面量必须看得出来——尺寸维度也在这条比对的覆盖范围里',
   );
   assert.notEqual(contentSignature(sample), contentSignature(sample.slice(0, -20)), '改动正文必须看得出来');
+});
+
+/**
+ * 上面那条重放用例现在只能证明「HEAD 已经接完」，它不再能证明替换本身还在工作——
+ * 接入落进 HEAD 之后，重放的替换数恒为 0。所以判据的可用性由这条合成语料钉住：
+ * 属性名能证明角色的那一组（border-radius ↔ --radius）必须替换，证明不了的那三组必须原样留着。
+ */
+test('圆角替换的判据在合成语料上成立：只有属性名能证明角色的那组会被接走', () => {
+  const name = 'admin/src/synthetic.css';
+  const source =
+    '.card{border-radius:12px}\n.label{font-size:13px}\n.hit{min-height:44px}\n.row{padding:10px}\n';
+  const analysis = tokens.analyze(new Map([[name, source]]), TABLE);
+  const result = tokens.transformText(name, source, analysis);
+  assert.equal(result.sizes, 1, `只应替换圆角这一处，实测 ${result.sizes}`);
+  assert.match(result.text, /border-radius:var\(--radius\)/, '令牌名就是这条属性的那组必须被接走');
+  assert.match(result.text, /font-size:13px/, '字号的属性名证明不了角色，不许自动接入');
+  assert.match(result.text, /min-height:44px/, '点按区同理：44px 在尺度内也不换');
+  assert.match(result.text, /padding:10px/, '间距没有尺度，只统计不接入');
 });
 
 test('令牌定义文件豁免重放，且既有令牌的值没被顺手改掉', () => {

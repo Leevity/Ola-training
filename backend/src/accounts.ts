@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Database, Queryable } from './db.ts';
+import type { Database, Queryable, Row } from './db.ts';
 import type { Config } from './config.ts';
 import type { Actor } from './auth.ts';
 import { bad, conflict, forbidden, HttpError, missing } from './errors.ts';
@@ -89,7 +89,7 @@ async function me(db: Queryable, a: Actor) {
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
 
-const mapApplication = (r: Record<string, any>) => ({
+const mapApplication = (r: Row) => ({
   id: r.id,
   name: r.name,
   status: r.status,
@@ -100,7 +100,7 @@ const mapApplication = (r: Record<string, any>) => ({
 });
 
 /** 账号注册后与「平台管理员控制的租户」解耦：新账号没有任何组织，需申请或受邀。 */
-async function registerAccount(db: Database, req: FastifyRequest, reply: any, config: Config) {
+async function registerAccount(db: Database, req: FastifyRequest, reply: FastifyReply, config: Config) {
   const input = z
     .object({ name: z.string().trim().min(1).max(30), email: emailInput, password: passwordInput })
     .parse(req.body);
@@ -306,7 +306,7 @@ export async function registerAccountRoutes(app: FastifyInstance, db: Database, 
   });
 }
 
-export async function acceptInvitation(db: Database, a: Actor, invite: Record<string, any>, token: string) {
+export async function acceptInvitation(db: Database, a: Actor, invite: Row, token: string) {
   await db.transaction(async (tx) => {
     const claimed = await tx.query(
       'UPDATE org_invitations SET accepted_at=now() WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL RETURNING id',

@@ -62,11 +62,26 @@ function s3Store(
     forcePathStyle: boolean;
   },
 ): BlobStore {
+  /**
+   * 这个模块只用到 SDK 的这四个方法与这几个响应字段，所以写成结构化类型，而不是 `input: any`：
+   * 少传一个 Bucket、把 Key 拼成 key、读一个 SDK 根本不返回的字段，都会在这里编译不过。
+   * SDK 本体仍然是懒加载的（只有类型是编译期擦除的），本地部署不用为它付启动成本。
+   */
+  type S3ObjectBody = { transformToByteArray(): Promise<Uint8Array> };
   type S3 = {
-    putObject(input: any): Promise<unknown>;
-    getObject(input: any): Promise<any>;
-    deleteObject(input: any): Promise<unknown>;
-    headBucket(input: any): Promise<unknown>;
+    putObject(input: {
+      Bucket: string;
+      Key: string;
+      Body: Uint8Array;
+      ContentType?: string;
+    }): Promise<unknown>;
+    getObject(input: {
+      Bucket: string;
+      Key: string;
+      Range?: string;
+    }): Promise<{ Body?: S3ObjectBody; ContentRange?: string }>;
+    deleteObject(input: { Bucket: string; Key: string }): Promise<unknown>;
+    headBucket(input: { Bucket: string }): Promise<unknown>;
   };
   let client: Promise<S3> | undefined;
   const open = () => {
@@ -103,6 +118,9 @@ function s3Store(
         ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
       });
       const body = response.Body;
+      // 没有响应体就是网关/SDK 出了问题。以前这里直接 .transformToByteArray()，抛的是 TypeError，
+      // 到了错误处理器变成 500「服务处理失败」；现在是明确的 502，运维看日志不用猜。
+      if (!body) throw new HttpError(502, 'STORAGE_EMPTY_BODY', '对象存储返回了没有正文的响应');
       const bytes = Buffer.from(await body.transformToByteArray());
       const total =
         Number(

@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import type { LookupFunction } from 'node:net';
 import type { Config } from './config.ts';
 import { HttpError, bad } from './errors.ts';
 
@@ -135,13 +136,16 @@ export async function postOutbound(config: Config, init: OutboundInit): Promise<
       if (error) reject(error);
       else resolve(value!);
     };
+    // 固定解析结果再发请求：连接的目标就是刚校验过的那条地址，校验后换 IP 的 DNS 重绑定没有机会。
+    // 写成 net 的 LookupFunction 而不是 as any：签名对不上会编译不过，回调参数也不再是无类型通行证。
+    const lookup: LookupFunction = (_hostname, options, callback) =>
+      options.all ? callback(null, [pinned]) : callback(null, pinned.address, pinned.family);
     const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
       url,
       {
         method: 'POST',
         headers: { ...init.headers, 'content-length': init.body.length },
-        lookup: ((_host: any, options: any, callback: any) =>
-          options.all ? callback(null, [pinned]) : callback(null, pinned.address, pinned.family)) as any,
+        lookup,
       },
       (response) => {
         const chunks: Buffer[] = [];

@@ -37,7 +37,9 @@ export async function buildApp(db:Database,config:Config,logger=false){
  app.setErrorHandler((error,req,reply)=>{
   if(error instanceof HttpError)return reply.code(error.status).send({error:{code:error.code,message:error.message},requestId:req.id});
   if(error instanceof ZodError)return reply.code(400).send({error:{code:'INVALID_REQUEST',message:error.issues.map(i=>`${i.path.join('.')}: ${i.message}`).slice(0,5).join('；')},requestId:req.id});
-  const e=error as any;
+  // 驱动与插件抛的都是普通 Error，只有这几个键有意义。写清「可能有、可能没有」比 as any 更能暴露边界：
+  // as any 之后拼错键名一样静默通过，这里会直接编译不过。
+  const e=error as {code?:string;constraint?:string;statusCode?:number};
   if(e.code==='23505')return reply.code(409).send({error:{code:'CONFLICT',message:e.constraint==='authoring_active_course'?'该课程已有其他未完成的制课任务，请先完成或取消该任务，再重试。':'记录或编号已存在'},requestId:req.id});
   if(e.code==='23503')return reply.code(400).send({error:{code:'INVALID_REFERENCE',message:'关联记录不存在或不可访问'},requestId:req.id});
   // 插件抛的是普通 Error（只有 statusCode=429），落进下面的通用分支会被说成「请求格式不正确」，把「稍后再试」的语义丢掉。

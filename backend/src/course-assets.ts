@@ -2,7 +2,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {mkdir,writeFile,readFile,unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {FastifyInstance} from 'fastify';
-import type {Database,Queryable} from './db.ts';
+import type {Database,Queryable,Row} from './db.ts';
 import type {Config} from './config.ts';
 import {requireTenant,requireContent} from './auth.ts';
 import {pathId} from './schemas.ts';
@@ -30,7 +30,7 @@ export async function validateCourseAssets(tx:Queryable,tenantId:string,courseId
  for(const assetId of ids)if(!(await tx.query('SELECT 1 FROM course_assets WHERE tenant_id=$1 AND course_id=$2 AND id=$3',[tenantId,courseId,assetId])).rows.length)throw bad('素材不存在或不属于当前企业和课程');
  return {ids,document:normalizeAssetDocument(document)};
 }
-const mapAsset=(row:any)=>({id:row.id,name:row.name,mime:row.mime,ext:row.ext,size:row.size,src:`/api/admin/course-assets/${row.id}`});
+const mapAsset=(row:Row)=>({id:row.id,name:row.name,mime:row.mime,ext:row.ext,size:row.size,src:`/api/admin/course-assets/${row.id}`});
 export async function registerCourseAssets(app:FastifyInstance,db:Database,config:Config){
  const base='/api/tenants/:tenantId/courses/:id/assets';
  app.get(base,async req=>{const actor=requireTenant(req);requireContent(actor);const courseId=pathId(req.params);await getCourse(db,actor.tenantId,courseId);return {items:(await db.query('SELECT * FROM course_assets WHERE tenant_id=$1 AND course_id=$2 ORDER BY created_at DESC,id',[actor.tenantId,courseId])).rows.map(mapAsset)};});
