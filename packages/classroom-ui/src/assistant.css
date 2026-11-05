@@ -514,7 +514,7 @@
   max-height: 80dvh;
   padding: 20px;
   border: 1px solid var(--assistant-border);
-  border-radius: 12px;
+  border-radius: var(--radius);
   color: var(--ink);
   background: var(--surface);
   overflow: auto;
@@ -535,7 +535,7 @@
   min-height: 550px;
   max-height: 960px;
   border: 1px solid var(--assistant-border);
-  border-radius: 12px;
+  border-radius: var(--radius);
   overflow: hidden;
 }
 .assistant-desktop .assistant-header {

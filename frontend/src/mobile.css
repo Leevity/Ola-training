@@ -448,7 +448,7 @@ p {
   place-items: center;
   width: 42px;
   height: 42px;
-  border-radius: 12px;
+  border-radius: var(--radius);
 }
 .todo-icon.blue {
   background: var(--brand-soft);
@@ -930,7 +930,7 @@ p {
   margin-bottom: 16px;
   padding: 10px 9px;
   border: 1px solid #e7edf5;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 4px 10px #1d42650c;
 }
@@ -1024,7 +1024,7 @@ p {
   width: 100%;
   padding: 13px 12px 10px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface);
   text-align: left;
   box-shadow: 0 4px 12px #213f6210;
@@ -1242,7 +1242,7 @@ p {
   margin-bottom: 12px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface);
   text-align: left;
   box-shadow: 0 4px 12px #213f6210;

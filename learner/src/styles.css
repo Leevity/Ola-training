@@ -283,7 +283,7 @@ img {
   height: 39px;
   background: var(--brand);
   color: var(--inverse);
-  border-radius: 12px;
+  border-radius: var(--radius);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -532,7 +532,7 @@ img {
 .resume-panel {
   background: var(--brand-soft);
   position: relative;
-  border-radius: 12px;
+  border-radius: var(--radius);
   overflow: hidden;
   min-height: 302px;
   display: flex;
@@ -598,7 +598,7 @@ img {
 .today-panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 22px 23px 0;
   display: flex;
   flex-direction: column;
@@ -1018,7 +1018,7 @@ img {
   padding: 25px 30px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   gap: 60px;
 }
 .task-overview > div {
@@ -1052,7 +1052,7 @@ img {
 }
 .task-list {
   background: var(--surface);
-  border-radius: 12px;
+  border-radius: var(--radius);
   border: 1px solid var(--line);
   padding: 0 25px;
 }
@@ -1168,7 +1168,7 @@ img {
   padding: 0 25px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
 }
 .path-row {
   display: flex;
@@ -1217,7 +1217,7 @@ img {
 .course-detail-hero {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 26px;
   display: flex;
   gap: 32px;
@@ -1276,7 +1276,7 @@ img {
 .detail-main {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   overflow: hidden;
 }
 .detail-main .large-tabs {
@@ -1299,7 +1299,7 @@ img {
 .course-inspector {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 24px;
   position: sticky;
   top: 101px;
@@ -1506,7 +1506,7 @@ img {
 .study-document {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   overflow: hidden;
   min-width: 0;
 }
@@ -1660,7 +1660,7 @@ img {
 .question-panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 30px 34px;
 }
 .question-meta {
@@ -1750,7 +1750,7 @@ img {
 .answer-sheet {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 25px;
   position: sticky;
   top: 101px;
@@ -1814,7 +1814,7 @@ img {
   align-items: center;
   gap: 25px;
   padding: 35px 40px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   border: 1px solid #d9e9e2;
 }
 .exam-result.pending {
@@ -1888,7 +1888,7 @@ img {
 .answer-review {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 0 28px;
 }
 .answer-review article {
@@ -1985,7 +1985,7 @@ img {
 .training-conversation {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -2115,7 +2115,7 @@ img {
   background: var(--brand-soft);
   border: 1px solid #dce8fc;
   padding: 35px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   margin-bottom: 24px;
 }
 .recap-hero h1 {
@@ -2146,7 +2146,7 @@ img {
   padding: 30px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--radius) var(--radius);
   min-height: 340px;
 }
 .feedback-body {
@@ -2198,7 +2198,7 @@ img {
   background: var(--brand-soft);
   padding: 32px 35px;
   border: 1px solid #dce7f9;
-  border-radius: 12px;
+  border-radius: var(--radius);
 }
 .profile-hero > img {
   width: 85px;
@@ -2296,7 +2296,7 @@ img {
 .history-list {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 0 26px;
 }
 .messages-list > button,
@@ -2372,7 +2372,7 @@ img {
   background: var(--surface);
   border: 1px solid var(--line);
   padding: 28px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   display: flex;
   align-items: center;
   gap: 20px;
@@ -2430,7 +2430,7 @@ img {
 .ranking-table {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   margin-top: 24px;
   overflow: hidden;
 }
@@ -2579,7 +2579,7 @@ img {
 .session-list {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   padding: 0 25px;
 }
 .session-list > button {
@@ -2664,7 +2664,7 @@ img {
   flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   overflow: hidden;
   min-width: 0;
 }

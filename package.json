@@ -29,6 +29,7 @@
     "design-tokens:check": "node scripts/design-tokens.mjs check",
     "design-tokens:apply": "node scripts/design-tokens.mjs apply",
     "design-tokens:baseline": "node scripts/design-tokens.mjs baseline",
+    "design-tokens:sizes": "node scripts/design-tokens.mjs sizes",
     "openmaic:check": "node scripts/openmaic-vendor.mjs verify --report",
     "openmaic:export": "node scripts/openmaic-vendor.mjs export",
     "verify": "pnpm run lint && pnpm run format:check && pnpm run design-tokens:check && pnpm run openmaic:check && pnpm run typecheck:e2e && pnpm run build && pnpm run test"

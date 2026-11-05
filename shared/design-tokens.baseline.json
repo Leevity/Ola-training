@@ -14,5 +14,70 @@
     "admin/src/prototype/shell.css": 3,
     "packages/classroom-ui/src/app-boundary.css": 2,
     "packages/classroom-ui/src/voice.css": 1
+  },
+  "size": {
+    "note": "同一批文件「尺度外尺寸字面量」（px）的上限，按尺度组分列，同样只许下降。加一档新字号的正规出口是把它写进 shared/design-tokens.css 并让它落进某个组的 tokenPattern（那是一次尺度决策），然后把这一段的基线重新生成——数字变短或持平都算通过，变长要说明为什么这一档值得为它改尺度。间距组今天不在这里：令牌表里还没有间距令牌，尺度未定就棘轮等于把现状当设计。",
+    "total": 618,
+    "byGroup": {
+      "radius": 264,
+      "type": 354
+    },
+    "files": {
+      "learner/src/styles.css": {
+        "type": 203,
+        "radius": 60
+      },
+      "admin/src/styles.css": {
+        "radius": 39,
+        "type": 30
+      },
+      "frontend/src/details.css": {
+        "radius": 33,
+        "type": 33
+      },
+      "frontend/src/social.css": {
+        "radius": 44,
+        "type": 21
+      },
+      "frontend/src/mobile.css": {
+        "radius": 36,
+        "type": 18
+      },
+      "packages/classroom-ui/src/assistant.css": {
+        "type": 23,
+        "radius": 19
+      },
+      "shared/desktop-system.css": {
+        "type": 11,
+        "radius": 5
+      },
+      "frontend/src/live.css": {
+        "radius": 9,
+        "type": 4
+      },
+      "packages/classroom-ui/src/styles.css": {
+        "radius": 9,
+        "type": 2
+      },
+      "admin/src/prototype/shell.css": {
+        "radius": 3,
+        "type": 2
+      },
+      "frontend/src/overrides.css": {
+        "type": 3,
+        "radius": 2
+      },
+      "packages/classroom-ui/src/voice.css": {
+        "radius": 4,
+        "type": 1
+      },
+      "packages/classroom-ui/src/app-boundary.css": {
+        "type": 2,
+        "radius": 1
+      },
+      "packages/classroom-ui/src/learner-ui.css": {
+        "type": 1
+      }
+    }
   }
 }

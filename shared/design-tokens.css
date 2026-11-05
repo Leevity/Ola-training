@@ -26,6 +26,11 @@
   /* 带透明度的两枚：深色遮罩底与品牌蓝的投影色。alpha 值只做等值接入，不做近似合并。 */
   --ink-scrim: #17223866;
   --brand-ring: #246bfe20;
+  /* 尺寸这一轨的现况：只有 --radius 是「令牌名就是这条属性」的，门禁因此敢把 border-radius: 12px
+     自动接成 var(--radius)（等值、零像素）。--page-title／--body／--meta 这些名字指的是角色而不是
+     属性，端上 497 处字号的值撞上它们也证不了「这行就是正文」，所以留在原地；--tap 同理（min-height
+     不指点按区）。间距连尺度都还没定：令牌表里一枚 --space-* 都没有。三档的理由与实测数据在
+     scripts/design-tokens.mjs 的文件头，跑 pnpm run design-tokens:sizes 看数据包。 */
   --radius: 12px;
   --page-title: 25px;
   --section-title: 19px;

@@ -1,5 +1,20 @@
 # 更新记录
 
+## 2026-11-05（第九批）— 设计令牌的第二轨：排版维度按「能不能证明角色」落地，能接的接、不能证的进棘轮
+
+- **第八批只收了颜色，风险第 3 条的「排版同样失控」这批改掉了判据**。字号与间距比颜色更失控：`font-size` 就地写 851 处摊在 32 个值上、`border-radius` 318 处摊在 22 个值上（最大的 `--radius` 值也只占 54 处）、`min-height`／`min-width` 201 处摊在 83 个值上、padding／margin／gap 的 1869 处全是字面量。但把它们接进令牌用的不能是颜色那套判据，因为**可证性不一样**：颜色的语义由属性类别说全（`background:` 要面、`color:` 要字，同一个 `#ffffff` 落哪枚令牌不需要猜），而 `--body` 指的是「正文这一档」这个**角色**，`font-size: 14px` 只说明这里量出来是 14px。
+- **撞角色这条实测过，不是推测**。851 处 `font-size` 里有 **497 处**的值恰好等于某枚已存在的字号令牌；再按紧邻选择器去认角色，词表放宽到 title／heading／label／meta／footer／hint 也只对上 **45 处**（不到一成），严格词表只有 8 处。剩下 450+ 处要接进 `--body`／`--card-title`，就得由脚本替人判断「这块文字扮演哪个角色」——那是造出来的语义，改一次令牌全局错位，而本仓库没有浏览器可以核对。所以本批的替换范围只有一条：**令牌名指的就是这条属性本身**。
+- **① 等值接入：54 处圆角接进 `--radius`**（`border-radius: 12px` → `var(--radius)`；单值 46 处 + 多值声明里逐值替换的 8 处，如 `border-radius: 12px 12px 0 0` → `var(--radius) var(--radius) 0 0`）。零像素变化，且不是新用法——`--radius` 此前已有 9 处引用，加上去是 63 处。分布在 7 个文件：`learner/src/styles.css` 24、`frontend/src/details.css` 12、`frontend/src/social.css` 6、`admin/src/styles.css` 5、`frontend/src/mobile.css` 4、`assistant.css` 2、`app-boundary.css` 1。`12.0px` 这类归一化后等值的写法也一并接入。
+- **② 尺度外进棘轮：618 处**（字号 354、圆角 264），按「文件 × 尺度组」写进 `shared/design-tokens.baseline.json` 新增的 `size` 段，与颜色那套各自独立、都只许变短。这一档的判据不要求角色：一个 13px 字号是不是「正文」不用判断，它不在尺度上这件事是事实。加一档新字号的出口是把它命名进 `shared/design-tokens.css`（那是一次尺度决策）再重新 baseline——**决策的落点在令牌文件里，不在这个脚本里**。
+- **③ 属性名证明不了角色的两组：只报告，不动，也不棘轮**。点按区——`min-height: 44px` 撞 `--tap` 的 41 处不接，因为 min-height 也可能只是某个板块的最小高度，接进 `--tap` 是宣称它是可点区域；间距——1869 处不接也不棘轮，因为令牌表里一枚 `--space-*` 都没有，尺度未定就把现状冻进基线等于把现状当设计。等尺度定下来，`scaleShaped` 会自动让这一组开始被盯，不需要改脚本。
+- **顺手堵了本批自己造出来的一个洞**：`--radius` 这一轨是「按名字自动接」的，如果将来有人把 STYLE-GUIDE 里那句「按钮 9 px」登记成 `--radius-button: 9px`，脚本会把语料里全部 33 处 9px 圆角——包括 badge、chip、输入框——都宣称成按钮。于是加了一条 `substitutePattern`：只说大小的档位名（`--radius`／`-sm`／`-lg`／`-full`…）允许自动接，带上部件的名字只登记进尺度（9px 不再是长尾）而不自动改写，宣称由人来写。用例正反都钉了。
+- **可观测性**：新增 `pnpm run design-tokens:sizes`，打的是给设计侧定尺度用的数据包——四组各自摊在多少个值上、头部 12 档占多少处、尺度内外各多少、这一组为什么动／为什么不动，末尾按文件列出棘轮盯的那些数。`check --report` 也加了一行同口径的尺寸摘要，与颜色那行并列。
+- **令牌表自洽多了一条**：每枚尺寸令牌都必须落进某个尺度组（`SIZE_GROUPS` 的 `tokenPattern`），否则门禁数不到它——写了等于没写，还会留下「这一轨已收口」的错觉。测试侧对应钉住当前 7 枚尺寸令牌（`--radius`／`--page-title`／`--section-title`／`--card-title`／`--body`／`--meta`／`--tap`）全部有归属，且 `--font-family` 这种非长度不许混进尺度表。
+- **测试 46 → 50 例**（`packages/classroom-ui`，全量 292 → 296）。新增四条：尺寸令牌解析与归属、三档替换的 fixture 正反用例（圆角接、字号／点按区／间距／`var()` 兜底／自定义属性五种都不许动，多值与 `12.0px` 要接）、「把决策写进令牌表就等于换判据」（同一批声明在 `--radius-sm`／`--space-*`／`--radius-button` 三种表下的归属差异）、`compareSizeBaseline` 的组内增长／新组冒出／新文件／缺 `size` 段四条。改动集自证那条重放用例现在也覆盖尺寸：累加每文件的接入数并断言 >30，另加一条反向用例——把 `var(--radius)` 换回 `12px` 必须让内容签名失配。「定义文件豁免重放」补了 `sizes === 0`（`--radius: 12px` 是自己的定义，不是自己的使用处）。基线段的数与实测不符会直接报「改过排版却没重新 baseline」，防的就是棘轮基线悄悄漂移。
+- **文档**：`frontend/STYLE-GUIDE.md` 的基础令牌一节改成「颜色两条 + 尺寸三档」，并把表里「按钮 9 px」这类写了没登记的档位标出来；`shared/design-tokens.css` 在尺寸令牌前补了这段现况；`PROJECT_ANALYSIS.md` 风险第 3 条与基线表、`IMPLEMENTATION_STATUS.md` 同步。
+- **未做，且需要设计决策**：字号尺度（13px 用 107 处、11px 60 处、10px 36 处——它们显然在用，但令牌表里没有；定尺度意味着删档或加档，都会改像素）、间距尺度（同上，且是 1869 处）、`--tap` 的语义收口、以及 ΔE≥1 的 52 组近邻色。这些都要浏览器与设计侧一起定，脚本只把它们变成可下载的数。
+- **基线**：`pnpm verify` 全链退出码 0，296 例全绿（后端 129、管理端 19、PC 学员端 11、共享课堂 50、H5 36、管理端 UI 25、PC 学员端 UI 26）；`design-tokens:check` 通过（颜色长尾 479 不变，尺寸长尾 618 与新基线一致）；`node scripts/check-format.mjs` 默认与 `HEAD` 两个口径都是 9 个受管、7 个存量跳过，`origin/main` 口径 164 受管 / 81 跳过，全绿。本批改动的 7 个 CSS 里 5 个是「改动前即未格式化」的存量文件（`learner/src/styles.css`、`admin/src/styles.css`、`frontend/src/{details,social}.css`、`packages/classroom-ui/src/assistant.css`），替换只改值不改排版，没有顺手重排它们（重排会淹没这 54 处替换的真实改动）；`frontend/src/mobile.css` 与 `app-boundary.css` 本来就在 Prettier 形态，替换后仍在。两份同为存量的 markdown（`frontend/STYLE-GUIDE.md` 与 `IMPLEMENTATION_STATUS.md`）只留内容改动，Prettier 顺带做的整表对齐已回退。体积：CSS 各增 0.1–0.2 KB（`var(--radius)` 比 `12px` 长），JS 与文件数不变。
+
 ## 2026-11-05（第八批·附二）— `frontend/src/mobile.css` 补上纯排版重排，`origin/main` 口径的格式门禁第一次全绿
 
 - **第八批里记下的那个已知缺口本轮就补掉了**。`frontend/src/mobile.css` 是本分支的 H5 外壳提交 `f1c18cc` 新建的，`origin/main` 里没有它，于是按「新增文件必须 Prettier 形态」处理——而它是 compact 单行块写法（26 行，最长一行 5778 字符）。这条不修，PR 基线上的 `Format changed files` 一定红。
