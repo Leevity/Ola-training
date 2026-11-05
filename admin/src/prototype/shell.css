@@ -20,7 +20,7 @@
   padding: 10px 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface);
   text-align: left;
   color: var(--ink);
 }
@@ -133,7 +133,7 @@
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 0 8px;
-  background: #fff;
+  background: var(--surface);
   font-size: 13px;
 }
 .audit-list .person-avatar {

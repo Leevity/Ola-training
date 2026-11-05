@@ -1,0 +1,18 @@
+{
+  "note": "由 `node scripts/design-tokens.mjs baseline` 生成。每个文件「色板外颜色字面量」数量的上限：只许下降，下降后重新生成；上升说明又就地写了一个新颜色——要么进 shared/design-tokens.css，要么说明为什么不该进。mask 通道与令牌定义文件豁免。",
+  "total": 479,
+  "files": {
+    "frontend/src/social.css": 99,
+    "frontend/src/details.css": 92,
+    "admin/src/styles.css": 79,
+    "frontend/src/mobile.css": 77,
+    "learner/src/styles.css": 67,
+    "packages/classroom-ui/src/assistant.css": 33,
+    "frontend/src/live.css": 10,
+    "frontend/src/overrides.css": 9,
+    "shared/desktop-system.css": 7,
+    "admin/src/prototype/shell.css": 3,
+    "packages/classroom-ui/src/app-boundary.css": 2,
+    "packages/classroom-ui/src/voice.css": 1
+  }
+}

@@ -22,17 +22,29 @@ H5 原有主页面组件位于 `src/restored-pages.tsx`，详情与流程拆分�
 
 三端令牌统一定义在 `../shared/design-tokens.css` 的 `:root`，新页面应复用，避免局部再定义一套颜色与字号。各端 `main.tsx` 在页面样式之前引入共享令牌。
 
+写颜色的规则只有两条，由 `pnpm run design-tokens:check`（已进 `verify` 链与 CI）核对：
+
+1. **能用令牌的必须用令牌**。与某枚令牌等值、或目测不可分辨（CIE76 ΔE<1，即同一颜色的第二次手写）的字面量，必须写成 `var(--x)`；跑 `pnpm run design-tokens:apply` 会自动接入，它按属性判断用途——`color/fill/stroke` 一类只吸收被观测为文字色的令牌，`background/border` 一类只吸收底色，`mask-image` 通道里的 `#000/transparent` 是结构不是配色，不改。
+2. **长尾只许变短**。色板外的字面量逐个记进 `shared/design-tokens.baseline.json` 的每文件计数，新增一处就地颜色就会红。要么把它加进 `design-tokens.css`（新值要有用途说明），要么在变更记录里说明为什么不该进。下降后跑 `pnpm run design-tokens:baseline` 收紧基线。
+
+彼此 ΔE≥1 的近邻色不自动合并——那是改配色，属于设计决策；`check --report` 会把这些簇连同出现次数与所在文件打出来，供设计侧一次性定夺。既有令牌的值也不许在接入批次里被顺手改掉。
+
 | 用途 | 标准 |
 | --- | --- |
-| 品牌主色 | `#246bfe`；按压色 `#1758d8`；浅蓝背景 `#eaf2ff` |
-| 主文字 | `#172238` |
-| 次要文字 | `#5f6f86`，低强调文字 `#63738a`；低强调正文保持白底至少 4.5:1 对比度，原 `#8b97a8` 仅可用于非文字装饰或禁用状态 |
-| 页面画布 | `#f4f6fa`；内容卡片 `#ffffff`；分隔线 `#e5eaf1` |
-| 页面标题 | 25 px，粗体；详情栏标题 17 px |
-| 区块标题 | 19 px；课程卡标题 16 px；正文 14 px；元信息至少 12 px |
-| 圆角 | 常规卡片 12 px，按钮 9 px；圆角与阴影要克制 |
+| 品牌主色 | `--brand` `#246bfe`；按压 `--brand-strong` `#1758d8`；浅蓝底 `--brand-soft` `#eaf2ff` |
+| 品牌描边 | 浅底上的边框 `--brand-line` `#c8dcff`；聚焦／强调 `--brand-line-strong` `#aac8ff`；投影色 `--brand-ring` `#246bfe20` |
+| 主文字 | `--ink` `#172238`；深色底上的文字 `--inverse` `#ffffff` |
+| 次要文字 | `--muted` `#5f6f86`；低强调 `--faint` `#63738a`；面板内次级说明 `--note` `#718098`；占位／禁用 `--placeholder` `#9aa7b6`。低强调正文保持白底至少 4.5:1 对比度，原 `#8b97a8` 仅可用于非文字装饰或禁用状态 |
+| 页面画布 | `--canvas` `#f4f6fa`；内容卡片 `--surface` `#ffffff`；微蓝卡片底 `--surface-tint` `#f7faff`；分隔面 `--divider` `#eef1f5` |
+| 分隔与边框 | `--line` `#e5eaf1`；深色遮罩 `--ink-scrim` `#17223866` |
+| 状态 | `--success` `#16865b`；`--warning` `#a56109`；`--danger` `#c73838`；危险浅底 `--danger-soft` `#fff1f0` |
+| 页面标题 | 25 px（`--page-title`），粗体；详情栏标题 17 px |
+| 区块标题 | 19 px（`--section-title`）；课程卡标题 16 px（`--card-title`）；正文 14 px（`--body`）；元信息至少 12 px（`--meta`） |
+| 圆角 | 常规卡片 12 px（`--radius`），按钮 9 px；圆角与阴影要克制 |
 | 页面水平留白 | 16 px，首页、课程和任务使用同一内容边线 |
-| 最小点击区域 | 高度 44 px，特别是搜索、底栏和固定操作按钮 |
+| 最小点击区域 | 高度 44 px（`--tap`），特别是搜索、底栏和固定操作按钮 |
+
+字号、圆角与点击区也已有同名令牌，但采用率还很低（`font-size` 硬编码 851 处、`var()` 仅 6 处；`border-radius` 329 处对 9 处；`padding`／`margin`／`gap` 的 1249 处声明全是字面量，因为令牌文件里根本没有间距尺度）。本轮只收色值，未动排版。
 
 中文优先使用系统字体与苹方，`Noto Sans SC` 是网页备用字体。标题使用深色与字重建立层级，不依赖大面积纯蓝底。
 

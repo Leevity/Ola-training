@@ -26,8 +26,11 @@
     "typecheck:e2e": "tsc -p tsconfig.e2e.json",
     "lint": "eslint backend/src admin/src learner/src frontend/src packages/classroom-ui/src packages/learner-client/src shared scripts e2e",
     "format:check": "node scripts/check-format.mjs",
+    "design-tokens:check": "node scripts/design-tokens.mjs check",
+    "design-tokens:apply": "node scripts/design-tokens.mjs apply",
+    "design-tokens:baseline": "node scripts/design-tokens.mjs baseline",
     "openmaic:check": "node scripts/openmaic-vendor.mjs verify --report",
     "openmaic:export": "node scripts/openmaic-vendor.mjs export",
-    "verify": "pnpm run lint && pnpm run format:check && pnpm run openmaic:check && pnpm run typecheck:e2e && pnpm run build && pnpm run test"
+    "verify": "pnpm run lint && pnpm run format:check && pnpm run design-tokens:check && pnpm run openmaic:check && pnpm run typecheck:e2e && pnpm run build && pnpm run test"
   }
 }

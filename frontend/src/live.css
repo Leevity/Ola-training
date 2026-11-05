@@ -24,7 +24,7 @@
 .mobile-error {
   margin: 16px;
   padding: 14px;
-  background: #fff0f0;
+  background: var(--danger-soft);
   border-radius: 10px;
   color: #b42323;
   font-size: 14px;
@@ -39,7 +39,7 @@
   transform: translateX(-50%);
   max-width: min(90vw, 390px);
   background: #172238ee;
-  color: white;
+  color: var(--inverse);
   padding: 12px 18px;
   border-radius: 10px;
   z-index: 1000;
@@ -62,7 +62,7 @@
   width: 100%;
   min-height: 44px;
   padding: 10px 12px;
-  background: white;
+  background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -100,14 +100,14 @@
   display: flex;
   gap: 8px;
   padding: 12px 16px;
-  background: white;
+  background: var(--surface);
 }
 .mobile-tabs button {
   min-height: 44px;
   flex: 1;
   border: 0;
   border-radius: 8px;
-  background: #f4f6fa;
+  background: var(--canvas);
   color: var(--muted);
   font-size: 14px;
 }
@@ -125,7 +125,7 @@
   min-height: 54px;
   border: 0;
   border-bottom: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   color: var(--ink);
   text-align: left;
   font-size: 14px;
@@ -153,7 +153,7 @@
 .mobile-study video {
   width: 100%;
   max-height: 400px;
-  background: #172238;
+  background: var(--ink);
 }
 .mobile-document p {
   font-size: 15px;
@@ -173,7 +173,7 @@
   min-height: 44px;
 }
 .mobile-dialog {
-  background: white;
+  background: var(--surface);
   border-radius: 14px;
   padding: 24px;
   max-width: 390px;
@@ -186,7 +186,7 @@
   margin: 16px 0;
 }
 .mobile-dialog .primary-button {
-  color: white;
+  color: var(--inverse);
   background: var(--brand);
 }
 
@@ -206,12 +206,12 @@
   width: calc(100% - 40px);
   max-height: calc(100dvh - 40px);
   overflow: auto;
-  color: var(--text);
+  color: var(--ink);
   margin: auto;
   box-sizing: border-box;
 }
 .mobile-confirmation::backdrop {
-  background: #17223866;
+  background: var(--ink-scrim);
 }
 
 /* Extensions to the original H5 components; keep the source page hierarchy. */
@@ -402,7 +402,7 @@
 }
 .result-hero.pending {
   color: #315e9d;
-  background: linear-gradient(#e8f2ff, #f4f8ff);
+  background: linear-gradient(var(--brand-soft), #f4f8ff);
 }
 .quiz-footer .primary-button {
   min-height: 44px;

@@ -7,9 +7,11 @@
 //   * modified files that were already Prettier-clean at the base revision.
 //
 // A modified legacy file therefore stays untouched, while anything new cannot
-// drift away from the configured style.
+// drift away from the configured style. Line endings are not part of the
+// judgement: the repository stores LF and the working tree may not, so both
+// sides are compared as LF (see `workingSource`).
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 
 const base = process.argv[2] || process.env.FORMAT_BASE || 'HEAD';
@@ -40,6 +42,18 @@ function isClean(source, path) {
   return run(['--check', '--stdin-filepath', path], { input: source }).ok;
 }
 
+// Both sides of the comparison must be seen in the same bytes. Prettier pins
+// `endOfLine: "lf"` and git stores LF blobs, but a `core.autocrlf=true` checkout
+// puts CRLF on disk, so reading the working file straight from disk made clean
+// files fail locally and told people to run `prettier --write` on them — which
+// would rewrite every line ending and destroy the blame this gate protects.
+// The base revision is therefore compared as `git show` gives it (LF) and the
+// working copy is normalized to the same thing before checking. On a Linux
+// checkout this is a no-op.
+function workingSource(path) {
+  return readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
+}
+
 const changed = new Set();
 for (const line of git(['diff', '--name-only', '--diff-filter=AM', base]).split('\n').filter(Boolean)) {
   changed.add(line);
@@ -68,8 +82,7 @@ for (const path of candidates) {
     continue;
   }
   checked.push(path);
-  const result = run(['--check', path]);
-  if (!result.ok) failures.push({ path, output: result.output });
+  if (!isClean(workingSource(path), path)) failures.push({ path });
 }
 
 console.log(`格式检查：${checked.length} 个文件已检查，${skippedLegacy.length} 个存量文件跳过。`);

@@ -3,15 +3,29 @@
   --brand: #246bfe;
   --brand-strong: #1758d8;
   --brand-soft: #eaf2ff;
+  /* 品牌蓝的描边两级：浅底上的边框，和聚焦／强调时的边框。都是快照里已在用的值，不是新配色。 */
+  --brand-line: #c8dcff;
+  --brand-line-strong: #aac8ff;
   --ink: #172238;
   --muted: #5f6f86;
   --faint: #63738a;
+  /* 正文之下还有两级说明文字：面板里的次级说明（--note），和占位／禁用态（--placeholder）。 */
+  --note: #718098;
+  --placeholder: #9aa7b6;
+  --inverse: #ffffff;
   --canvas: #f4f6fa;
-  --line: #e5eaf1;
   --surface: #ffffff;
+  /* 面板里的两层底色：微蓝的卡片底，和比画布更浅一档的分隔面。 */
+  --surface-tint: #f7faff;
+  --divider: #eef1f5;
+  --line: #e5eaf1;
   --success: #16865b;
   --warning: #a56109;
   --danger: #c73838;
+  --danger-soft: #fff1f0;
+  /* 带透明度的两枚：深色遮罩底与品牌蓝的投影色。alpha 值只做等值接入，不做近似合并。 */
+  --ink-scrim: #17223866;
+  --brand-ring: #246bfe20;
   --radius: 12px;
   --page-title: 25px;
   --section-title: 19px;
@@ -19,7 +33,8 @@
   --body: 14px;
   --meta: 12px;
   --tap: 44px;
-  --font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-family:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   /* Compatibility aliases for the existing PC learner styles. */
   --blue: var(--brand);
   --blue-press: var(--brand-strong);
@@ -27,7 +42,16 @@
   --text: var(--ink);
   --light: var(--faint);
 }
-:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

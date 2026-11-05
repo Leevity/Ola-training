@@ -89,7 +89,7 @@
   border: 0;
   border-radius: 8px;
   background: var(--brand);
-  color: #fff;
+  color: var(--inverse);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
