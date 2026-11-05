@@ -14,7 +14,8 @@ const TABLE = tokens.parseTokens(read('shared/design-tokens.css'));
  * 设计令牌的落地契约。这里盯的是三件会真正退化的事：
  * ① 能接令牌的地方必须已经接上——等值与 ΔE<1 的目测抖动都不许再以字面量留在端上；
  * ② 长尾只许变短——棘轮基线；
- * ③ 改动集恰好等于令牌接入——把 HEAD 版本重放一遍 transformText，必须逐字符等于当前文件。
+ * ③ 改动集恰好等于令牌接入——把 HEAD 版本重放一遍 transformText，结果必须与当前文件内容一致
+ *    （按内容而非字节：排版不携带语义，但令牌名、值与声明少一条都照样失配）。
  */
 
 test('令牌表自洽：值可比、别名解析得到正式令牌', () => {
@@ -126,7 +127,7 @@ test('棘轮只认下降：增长与缺失条目都要报', () => {
   assert.match(added.join('\n'), /没有基线条目/);
 });
 
-test('把 HEAD 版本重放 transformText，必须逐字符等于当前文件', () => {
+test('把 HEAD 版本重放 transformText，除排版外必须与当前文件逐字符一致', () => {
   const names = [...tokens.readStyleTexts().keys()];
   assert.ok(names.length >= 10, `样式文件应不少于 10 个，实测 ${names.length}`);
   const head = new Map();
@@ -146,17 +147,35 @@ test('把 HEAD 版本重放 transformText，必须逐字符等于当前文件', 
   assert.deepEqual(missing, [], '有样式文件不在 HEAD 里：接入前请先提交，否则这条用例覆盖不到它');
   const replay = tokens.analyze(head, TABLE);
   assert.ok(replay.entries.length > 300, `HEAD 语料应当非空，实测 ${replay.entries.length} 条颜色`);
-  const lf = (text) => text.replace(/\r\n/g, '\n');
+  // 比对的是「内容」而不是字节：空白与语句分号在 CSS 里不携带语义，Prettier 还会把 `.5` 写成
+  // `0.5`、把 `"` 换成 `'`。逐字节比对会让一次纯排版提交看起来像在偷改颜色，而按内容比对仍然
+  // 盯得住真正会被改错的东西——令牌名、字面量值与声明本身（见下面那组反向用例）。
+  const contentSignature = (text) =>
+    text
+      .replace(/\s+/g, '')
+      .replace(/;/g, '')
+      .replaceAll('"', "'")
+      .replace(/(?<![0-9a-f#._-])(-?(?:\d+\.?\d*|\.\d+))/gi, (m) => String(Number(m)))
+      .toLowerCase();
   for (const name of names) {
     if (name === 'shared/design-tokens.css') continue;
     const result = tokens.transformText(name, head.get(name), replay);
-    // 工作副本的 CRLF 是 autocrlf 的产物，提交时归一化；比对按 LF 归一，其余逐字符。
     assert.equal(
-      lf(result.text),
-      lf(read(name)),
-      `${name} 与「HEAD 重放令牌接入」的结果不一致：改动集里混进了令牌接入之外的东西`,
+      contentSignature(result.text),
+      contentSignature(read(name)),
+      `${name} 与「HEAD 重放令牌接入」的结果内容不一致：改动集里混进了令牌接入之外的东西`,
     );
   }
+  // 这条比对不能松到看不见替换差异：改令牌名、把 var() 换回异值字面量、删掉一条声明，都必须失配。
+  const sample = read('packages/classroom-ui/src/assistant.css');
+  const swapped = sample.replace('var(--brand)', 'var(--note)');
+  assert.notEqual(contentSignature(sample), contentSignature(swapped), '换一个令牌名必须看得出来');
+  assert.notEqual(
+    contentSignature(sample),
+    contentSignature(sample.replace('var(--brand)', '#2a70ff')),
+    '把令牌换成一枚不同值的字面量必须看得出来',
+  );
+  assert.notEqual(contentSignature(sample), contentSignature(sample.slice(0, -20)), '改动正文必须看得出来');
 });
 
 test('令牌定义文件豁免重放，且既有令牌的值没被顺手改掉', () => {

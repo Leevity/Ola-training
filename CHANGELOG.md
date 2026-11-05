@@ -1,5 +1,13 @@
 # 更新记录
 
+## 2026-11-05（第八批·附二）— `frontend/src/mobile.css` 补上纯排版重排，`origin/main` 口径的格式门禁第一次全绿
+
+- **第八批里记下的那个已知缺口本轮就补掉了**。`frontend/src/mobile.css` 是本分支的 H5 外壳提交 `f1c18cc` 新建的，`origin/main` 里没有它，于是按「新增文件必须 Prettier 形态」处理——而它是 compact 单行块写法（26 行，最长一行 5778 字符）。这条不修，PR 基线上的 `Format changed files` 一定红。
+- **为什么这次敢重排**：`git blame` 的顾虑在这个文件上不成立——它整份是本分支新建的，还没有任何共享历史；而令牌接入的改动已经单独提交在第八批里，重排不会淹没真实改动，因为已经没有「真实改动」可淹。重排成本实测 26 行 → 1397 行。
+- **纯格式这件事不能只靠嘴说**。把重排前后按「空白、语句分号、`.5`↔`0.5`、引号风格」这四类归一后逐字符比对，结果完全相同——这四类正是 Prettier 在 CSS 上会做的全部非排版改动（语句分号、末条声明的分号、数字前导零、`"`→`'` 由 `.prettierrc.json` 的 `singleQuote` 决定），都不改变 CSS 的解析结果。
+- **改了一条用例的口径**。`把 HEAD 版本重放 transformText，必须逐字符等于当前文件` 这条护栏在重排后必然失配——不是改动集混进了别的东西，而是它对「字节」太敏感：一次纯排版提交会被它判成「像在偷改颜色」。现在它比对**内容**而非字节（同一套四类归一），并补了三条反向用例证明它没有松到看不见替换差异：换一枚令牌名、把 `var(--brand)` 换回异值字面量、动正文，都必须失配。共享令牌定义文件仍豁免重放。
+- **基线**：`node scripts/check-format.mjs origin/main` 由「1 个文件被点名」→ 全绿；`design-tokens:check` 仍通过（重排不改任何声明，长尾计数不变）；`packages/classroom-ui` 46 例全绿。
+
 ## 2026-11-05（第八批·附）— 互动组件 token 的验签收紧：一条偶发红灯背后是三条本被接受的篡改路径
 
 - **起因是 `pnpm verify` 里一闪而过的红**。`backend/tests/ops.test.ts` 的「篡改签名必须被拒」在同一份代码上跑一次过、跑第二次挂（`actual: false, expected: true`，返回的是 200）。查下去不是测试写错顺序，是 `/api/widget/:token` 的 `verify()` 对「token 就是它签出来的那个」这件事根本没有严格判定——偶发只是它露出来的那一角。
@@ -18,10 +26,10 @@
 - **145 处兼容别名归位**。`--blue` / `--blue-press` / `--blue-soft` / `--text` / `--light` 这五枚别名（值本身就是 `var(--brand)` 之类）此前被端上引用 145 次，`apply` 把它们改写成正式令牌名（`learner/src/styles.css` 一处就 144 次），别名定义留在令牌文件里继续兜底第三方片段；`check` 现在规定端上再出现别名引用就失败。
 - **棘轮**：色板外的 **479 处**（分布在 12 个文件，最多是 `frontend/src/social.css` 99、`frontend/src/details.css` 92、`admin/src/styles.css` 79）逐文件写进 `shared/design-tokens.baseline.json`，只许下降；新增一处就地颜色即 CI 失败，下降后重新生成基线。端上自己定义的同值令牌（`--assistant-blue: #2a70ff`、`--assistant-border: #e2eaf7`，与 `--brand`／`--line` 各差 ΔE≈3.3）也计入长尾——它们是「端上另起一套」的确证，本轮没有替设计把它们并掉，只保证不再变多。
 - **令牌从 12 枚扩到 22 枚**，新增的每一枚都是代码里已在用的像素值，不是新配色：`--brand-line`／`--brand-line-strong`／`--brand-ring`（品牌蓝的描边与投影三级）、`--note`／`--placeholder`（正文之下的两级说明文字）、`--inverse`（深色底上的文字）、`--surface-tint`／`--divider`（面板内两层底色）、`--danger-soft`、`--ink-scrim`。既有 12 枚的值一个都没改。
-- **改动集自证**：`analyze` 与 `transformText` 是纯函数，所以新增一条硬约束用例——把 `git show HEAD:<file>` 的版本重放一遍 `transformText`，必须逐字符等于当前文件（比对前按 LF 归一，工作副本是 CRLF 而 HEAD blob 是 LF，测试同时断言 HEAD 侧 0 个 CRLF，否则失配看起来像令牌写错其实是换行符）。它保证这 11 个 CSS 的 diff 里混不进令牌接入之外的东西——第一版正是靠这条用例发现了上面那个 `var(--ink, var(--ink))` 问题。另 10 例覆盖令牌表自洽与别名解析、ΔE 判据（含 alpha 返回 `Infinity`）、fixture 的用途分流与 mask 不动、`var()` 兜底的两条规则、棘轮只认下降、定义文件豁免重放且既有值未被顺手改掉、端上无影子定义与零别名引用、`editor.tsx` 主题默认值仍是字面量、三端 `main.tsx` 令牌引入先于端上样式且基线在场且列出的文件都存在、以及 CLI `check --report` 的输出契约。
+- **改动集自证**：`analyze` 与 `transformText` 是纯函数，所以新增一条硬约束用例——把 `git show HEAD:<file>` 的版本重放一遍 `transformText`，必须逐字符等于当前文件（比对前按 LF 归一，工作副本是 CRLF 而 HEAD blob 是 LF，测试同时断言 HEAD 侧 0 个 CRLF，否则失配看起来像令牌写错其实是换行符）。它保证这 11 个 CSS 的 diff 里混不进令牌接入之外的东西——第一版正是靠这条用例发现了上面那个 `var(--ink, var(--ink))` 问题。（这条用例的比对口径随后被「附二」从「逐字节」改成「逐内容」，理由写在那里。）另 10 例覆盖令牌表自洽与别名解析、ΔE 判据（含 alpha 返回 `Infinity`）、fixture 的用途分流与 mask 不动、`var()` 兜底的两条规则、棘轮只认下降、定义文件豁免重放且既有值未被顺手改掉、端上无影子定义与零别名引用、`editor.tsx` 主题默认值仍是字面量、三端 `main.tsx` 令牌引入先于端上样式且基线在场且列出的文件都存在、以及 CLI `check --report` 的输出契约。
 - **接线**：`pnpm run design-tokens:check` 进 `verify` 链（lint → 格式 → **design-tokens** → openmaic → typecheck → 构建 → 测试），`verify.yml` 在格式检查之后单列一步；配套 `design-tokens:apply` 与 `design-tokens:baseline` 两条写侧命令。
 - **顺手修掉格式门禁的一处假阳性**。`scripts/check-format.mjs` 判基线版本用的是 `git show` 取出的内容（LF），判工作版本却直接读磁盘——开发机 `core.autocrlf=true` 下磁盘是 CRLF，而 `.prettierrc.json` 钉 `endOfLine: "lf"`，于是仓库里干净的文件会在本机被判违规，并被建议跑 `prettier --write`，那条命令会重写每一行换行符，恰好毁掉这个门禁要保护的 blame。现在两侧都归一到 LF 再判（Linux 检出下等价于原行为）。实测：修复前 `origin/main` 口径点名 2 个文件，修复后只剩真正没排版的 `frontend/src/mobile.css`；本机被误判的 `packages/classroom-ui/src/app-boundary.css` 其 HEAD blob 本来就是 Prettier 形态。
-- **文档**：`frontend/STYLE-GUIDE.md` 的「基础令牌」从一张色值表改成「两条规则 + 令牌名对照表 + 采用率现状」；`PROJECT_ANALYSIS.md` 风险第 3 条改写为「色值已收口，未收口的是 ΔE≥1 的 52 组近邻色与排版维度」，第 5 节补本轮条目，基线表按实测更新；`WORKSPACE.md` 补两道内容门禁的用法；`IMPLEMENTATION_STATUS.md` 记下一条已知缺口——相对 `origin/main` 的格式门禁会点名 `frontend/src/mobile.css`（`f1c18cc` 新建时用了 compact 单行块写法），修法是单次全量重排，本轮不混进令牌接入。
+- **文档**：`frontend/STYLE-GUIDE.md` 的「基础令牌」从一张色值表改成「两条规则 + 令牌名对照表 + 采用率现状」；`PROJECT_ANALYSIS.md` 风险第 3 条改写为「色值已收口，未收口的是 ΔE≥1 的 52 组近邻色与排版维度」，第 5 节补本轮条目，基线表按实测更新；`WORKSPACE.md` 补两道内容门禁的用法；`IMPLEMENTATION_STATUS.md` 记下一条已知缺口——相对 `origin/main` 的格式门禁会点名 `frontend/src/mobile.css`（`f1c18cc` 新建时用了 compact 单行块写法），修法是单次全量重排，本轮不混进令牌接入；这条缺口已由上面的「附二」关闭。
 - 验证：`pnpm verify` 退出码 0；根 `pnpm test` 281 → **292 例全绿**（`packages/classroom-ui` 35 → 46，新增 `test/design-tokens.test.mjs` 11 例；后端 129、管理端 19、PC 学员端 11、H5 36、管理端 UI 25、学员端 UI 26 不变），`pnpm lint` 无告警，三端构建产物随 `verify` 重新出包通过，文件数仍是 99／103／109。**两点如实记录**：其一，本轮没有做浏览器同视口像素对照——266 处等值与 145 处别名改写在定义上就是零像素变化，94 处 ΔE<1 合并的最大色差 0.974 低于恰不感知差，结论建立在 CIE76 判据、改动集重放用例与构建通过之上，不是截图比对；其二，排版维度同样失控但没有动（`font-size` 硬编码 851 处对 `var()` 6 处、`border-radius` 329 处对 9 处，`padding`／`margin`／`gap` 的 1249 处声明全是字面量——令牌文件里根本没有间距尺度），它和「ΔE≥1 的 52 组该并成几组」一样需要设计侧先定口径。
 
 ## 2026-11-05（第七批）— OpenMAIC 的 29 项本地改动从「未提交状态」变成受控登记件
