@@ -33,6 +33,8 @@ tmp-*.txt
 .trash-local-junk/
 **/.DS_Store
 **/Thumbs.db
+# Git Bash 在 Windows 上崩溃时会在当前目录落一个栈转储，与项目无关却会被 `git add -A` 带走。
+*.stackdump
 **/.env.*
 !**/.env.example
 **/*credentials*.txt
