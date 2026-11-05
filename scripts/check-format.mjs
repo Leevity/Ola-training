@@ -55,7 +55,12 @@ function workingSource(path) {
 }
 
 const changed = new Set();
-for (const line of git(['diff', '--name-only', '--diff-filter=AM', base]).split('\n').filter(Boolean)) {
+// `R` is part of the filter on purpose: a staged rename reports as `RM` (renamed,
+// then modified), and `--diff-filter` only matches the primary letter, so without
+// `R` a moved-and-edited file disappears from this gate entirely. Below, the base
+// lookup at the new path fails, which is exactly the "added file" branch — a move
+// therefore has to arrive in Prettier form, the same rule as a brand-new file.
+for (const line of git(['diff', '--name-only', '--diff-filter=AMR', base]).split('\n').filter(Boolean)) {
   changed.add(line);
 }
 for (const line of git(['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean)) {

@@ -94,7 +94,7 @@ PC 学员端已在 `learner/` 实现并接入。新增 `/api/learn/overview`、�
 
 违规发到 `POST /api/csp-report`：匿名可调（报告常发生在登录前），同时认 `application/csp-report` 与 `application/reports+json` 两种格式，60 次/分钟与 64KB 上限，只落日志不入库，并按指令聚合为 `ola_csp_violations_total{directive}`。日志里 URL 只留协议+主机+路径，`/api/widget/<签名 token>` 整段脱敏，`original-policy` 与超长 `sample` 不进日志；未知指令名一律丢弃，既没有处置价值也挡住指标标签基数被灌爆。这个路径额外放行 `Origin: null`——互动组件文档开在 `sandbox="allow-scripts"` 的不透明源里，它的报告只会是这个值，拦掉只会留下「零违规」的假象；登录等匿名写接口仍只认配置里的三个源。
 
-互动组件页不用页面级策略：`/api/widget/:token` 发送前显式摘掉 helmet 写入的两份全局头，换成 `shared/widget-frame.ts` 的 `widgetCsp()`（响应头与文档内 `<meta>` 同源）。组件正文自带内联脚本，那份策略里的 `script-src 'unsafe-inline'` 是保留项，真正的防线是不透明源 + `default-src 'none'` + `connect-src 'none'`。转强制的四道前置条件见根目录 `PROJECT_ANALYSIS.md` 风险第 5 条。
+互动组件页不用页面级策略：`/api/widget/:token` 发送前显式摘掉 helmet 写入的两份全局头，换成 `shared/widget-frame.ts` 的 `widgetCsp()`（响应头与文档内 `<meta>` 同源）。组件正文自带内联脚本，那份策略里的 `script-src 'unsafe-inline'` 是保留项，真正的防线是不透明源 + `default-src 'none'` + `connect-src 'none'`。转强制的四道前置条件见`docs/PROJECT_ANALYSIS.md` 风险第 5 条。
 
 ## OpenMAIC 连接
 
@@ -128,6 +128,8 @@ pnpm --filter ola-training-backend test
 ```
 
 测试使用临时磁盘 PGlite，覆盖登录/CSRF、角色和企业隔离、版本及顺序任务、考试评分/超时、训练人工评价、文件上传下载、并发冲突、会话撤销、桥接签名/幂等和关闭重开持久化。构建和测试不会调用外部模型。
+
+本目录还有两条只许变短的内容门禁，都在根 `pnpm verify` 与 CI 里：`pnpm run any-budget:check`（`backend/src` 的 `any` 逐文件点名，基线 `src/any-budget.json`）与 `pnpm run file-size:check`（单文件 15 KB，git 可见源码按 UTF-8 + LF 计字节，未跟踪新文件同样算，基线 `src/file-budget.json`，`node scripts/check-file-size.mjs --ref <rev>` 可复查改造前口径、`--write` 在拆完之后收紧登记）。护栏分别是 `tests/any-budget.test.ts`（8 例）与 `tests/file-budget.test.ts`（7 例），都只走 CLI 不 import 脚本内部函数。
 
 ## 答卷并发与页面身份上下文
 

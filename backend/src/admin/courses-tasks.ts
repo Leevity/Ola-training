@@ -1,20 +1,27 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { validateCourse, validateTask, type Course, type Member } from '../../../shared/domain.ts';
+import { validateCourse, type Course } from '../../../shared/domain.ts';
 import { courseInput, taskInput } from '../schemas.ts';
 import { getCourse, knowledgeColumns, listTasks, mapCourse, mapKnowledge, mutate } from '../store.ts';
 import { requireAdmin, requireContent, requireStaff, requireTenant } from '../auth.ts';
 import { bad, conflict, missing } from '../errors.ts';
 import type { Actor } from '../auth.ts';
 import type { Database } from '../db.ts';
-import { reconcileTaskAssignments } from '../learning/index.ts';
-import { courseVisible, validateAudience } from '../content-access.ts';
+import { validateAudience } from '../content-access.ts';
 import { validateCourseAssets } from '../course-assets.ts';
-import { assertRefs, prefix, resourceId, type QuestionData } from './shared.ts';
+import { assertRefs, writeTask } from '../tasks-shared.ts';
+import { prefix, resourceId, type QuestionData } from './shared.ts';
 
 type CourseBody = z.infer<typeof courseInput> & { publish: boolean };
 
+/**
+ * 租户管理端的课程与任务路由。
+ *
+ * 这里原本是另一套实现：`courses/:id` 用 `requireAdmin`、任务写入自带一份 `writeTask`，
+ * 从来没有被 `registerAdmin` 注册过，和 `admin.ts` 的在线版本各写各的，改一边另一边静默不变。
+ * 现在只留一份，语义按线上那份走（`courses/:id` 是 `requireStaff`，任务写入走 `tasks-shared.ts`）。
+ */
 export async function registerCourseAdmin(app: FastifyInstance, db: Database) {
   app.get(`${prefix}/courses`, async (req) => {
     const a = requireTenant(req);
@@ -31,7 +38,7 @@ export async function registerCourseAdmin(app: FastifyInstance, db: Database) {
 
   app.get(`${prefix}/courses/:id`, async (req) => {
     const a = requireTenant(req);
-    requireAdmin(a);
+    requireStaff(a);
     return getCourse(db, a.tenantId, resourceId(req));
   });
 
@@ -239,19 +246,6 @@ async function freezeVersion(
     );
 }
 
-type TaskBody = z.infer<typeof taskInput> & { publish: boolean };
-
-function memberCourses(
-  rows: { id: string; tenant_id: string; active: boolean; department: string }[],
-): Member[] {
-  return rows.map((r) => ({
-    id: r.id,
-    tenantId: r.tenant_id,
-    active: r.active,
-    department: r.department,
-  })) as Member[];
-}
-
 export async function registerTaskAdmin(app: FastifyInstance, db: Database) {
   app.get(`${prefix}/tasks`, async (req) => {
     const a = requireTenant(req);
@@ -262,52 +256,17 @@ export async function registerTaskAdmin(app: FastifyInstance, db: Database) {
   const saveTask = async (req: FastifyRequest, create: boolean) => {
     const a = requireTenant(req);
     requireAdmin(a);
-    const input: TaskBody = taskInput.safeExtend({ publish: z.boolean().default(false) }).parse(req.body);
+    const input = taskInput.safeExtend({ publish: z.boolean().default(false) }).parse(req.body);
     const taskId = create ? input.id || randomUUID() : resourceId(req);
+    const { publish, ...value } = input;
+    // 任务写入只有 `tasks-shared.ts` 一份：发布门槛、可见范围、版本冻结与组织端完全一致。
     return mutate(
       db,
       a,
       req.headers['if-match'],
-      input.publish ? '发布并分配任务' : '保存任务',
+      publish ? '发布并分配任务' : '保存任务',
       input.title,
-      async (tx) => {
-        const prior = (
-          await tx.query('SELECT * FROM tasks WHERE tenant_id=$1 AND id=$2', [a.tenantId, taskId])
-        ).rows[0];
-        if (create && prior) throw conflict('任务ID已存在');
-        if (!create && !prior) throw missing();
-        if (prior && prior.status !== 'draft') throw bad('已发布或已归档任务不可原地修改，请复制新任务');
-        await assertRefs(tx, a.tenantId, 'courses', input.courseIds);
-        await assertRefs(tx, a.tenantId, 'members', input.memberIds);
-        const courses = (await tx.query('SELECT * FROM courses WHERE tenant_id=$1', [a.tenantId])).rows.map(
-          mapCourse,
-        );
-        const members = memberCourses(
-          (
-            await tx.query<{ id: string; tenant_id: string; active: boolean; department: string }>(
-              'SELECT id,tenant_id,active,department FROM members WHERE tenant_id=$1',
-              [a.tenantId],
-            )
-          ).rows,
-        );
-        const error = validateTask(
-          {
-            ...input,
-            id: taskId,
-            tenantId: a.tenantId,
-            status: 'draft',
-            snapshot: [],
-            completedMemberIds: [],
-          },
-          courses,
-          members,
-          input.publish,
-        );
-        if (error) throw bad(error);
-        requireAssigneesVisible(a, input, courses, members);
-        await writeTask(tx, a.tenantId, taskId, input, courses);
-        return (await listTasks(tx, a.tenantId)).find((t) => t.id === taskId);
-      },
+      (tx) => writeTask(tx, a, value, publish, taskId, create),
     );
   };
   app.post(`${prefix}/tasks`, (req) => saveTask(req, true));
@@ -326,59 +285,4 @@ export async function registerTaskAdmin(app: FastifyInstance, db: Database) {
       return { ok: true };
     });
   });
-}
-
-/** A published task may only reach members who can already see every course in it. */
-function requireAssigneesVisible(a: Actor, input: TaskBody, courses: Course[], members: Member[]) {
-  if (!input.publish) return;
-  for (const courseId of input.courseIds)
-    for (const memberId of input.memberIds) {
-      const course = courses.find((c) => c.id === courseId)!;
-      const member = members.find((m) => m.id === memberId)!;
-      if (!courseVisible({ ...a, memberId: member.id, department: member.department }, course))
-        throw bad('任务接收成员不在课程可见范围内');
-    }
-}
-
-async function writeTask(
-  tx: Parameters<Parameters<Database['transaction']>[0]>[0],
-  tenantId: string,
-  taskId: string,
-  input: TaskBody,
-  courses: Course[],
-) {
-  const status = input.publish ? 'published' : 'draft';
-  await tx.query(
-    `INSERT INTO tasks(id,tenant_id,title,description,start_date,due_date,sequential,status,assigned_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
-      ON CONFLICT(id) DO UPDATE SET title=EXCLUDED.title,description=EXCLUDED.description,start_date=EXCLUDED.start_date,due_date=EXCLUDED.due_date,sequential=EXCLUDED.sequential,status=EXCLUDED.status,assigned_at=EXCLUDED.assigned_at WHERE tasks.tenant_id=EXCLUDED.tenant_id`,
-    [
-      taskId,
-      tenantId,
-      input.title,
-      input.description,
-      input.start,
-      input.due,
-      input.sequential,
-      status,
-      input.publish ? new Date() : null,
-    ],
-  );
-  if (!(await tx.query('SELECT 1 FROM tasks WHERE id=$1 AND tenant_id=$2', [taskId, tenantId])).rows.length)
-    throw conflict('无法创建任务');
-  await tx.query('DELETE FROM task_items WHERE tenant_id=$1 AND task_id=$2', [tenantId, taskId]);
-  await tx.query('DELETE FROM assignments WHERE tenant_id=$1 AND task_id=$2', [tenantId, taskId]);
-  for (const [position, courseId] of input.courseIds.entries()) {
-    const course = courses.find((c) => c.id === courseId)!;
-    await tx.query(
-      'INSERT INTO task_items(tenant_id,task_id,course_id,course_version,position) VALUES($1,$2,$3,$4,$5)',
-      [tenantId, taskId, courseId, input.publish ? course.version : null, position],
-    );
-  }
-  for (const memberId of input.memberIds)
-    await tx.query('INSERT INTO assignments(tenant_id,task_id,member_id) VALUES($1,$2,$3)', [
-      tenantId,
-      taskId,
-      memberId,
-    ]);
-  if (input.publish) await reconcileTaskAssignments(tx, tenantId, taskId);
 }

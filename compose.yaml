@@ -43,7 +43,8 @@ services:
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       WIDGET_SIGNING_KEY: ${WIDGET_SIGNING_KEY:-}
       # Backend-side CSP mode only; document pages come from nginx and are always Report-Only
-      # until that line in admin/learner/frontend nginx.conf is changed (see risk 5 in PROJECT_ANALYSIS.md).
+      # until that line in admin/learner/frontend nginx.conf is changed
+      # (see risk 5 in docs/PROJECT_ANALYSIS.md).
       CSP_ENFORCE: ${CSP_ENFORCE:-}
       OPENMAIC_URL: ${OPENMAIC_URL:-}
       OLA_BRIDGE_SECRET: ${OLA_BRIDGE_SECRET:-}

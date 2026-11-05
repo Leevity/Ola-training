@@ -72,13 +72,13 @@
 
 不做整体重构，只立规则并对新改文件生效。
 
-| #   | 动作         | 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| --- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2.1 | 单行预算     | 路由处理器内一条语句一行；超过 80 字符的内联箭头函数抽成命名函数。先修 `learning.ts` 的 44 行超长行                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| 2.2 | 收敛 `any`   | **已完成（2026-11-05）**：`backend/src` 从 `origin/main` 的 81 处降到 1 处，目标 < 30 达成。边界之外不再写 `any`——JSON 与响应体统一经 `backend/src/json-value.ts`（`isRecord`/`recordOf`/`listOf`/`numberOf`/`stringOf`）逐键收窄，数据库行用 `db.ts` 的 `Row`，请求参数与响应体走 `schemas.ts` 的 `pathValue`/`bodyValue` 等边界助手，事务句柄用 `Queryable`。唯一保留的 `any` 是 `Row = Record<string, any>`（数据库行边界）。口径不再是文档里的一句话：`node scripts/count-any.mjs`（`pnpm run any-budget:check`，已进 `verify` 与 CI）剥注释后按独立单词计数，基线 `backend/src/any-budget.json` 逐文件点名，总数、单文件、新文件三条都只许变短。 |
-| 2.3 | 按资源拆文件 | `learning.ts` → `learning/exam.ts`、`learning/training.ts`、`learning/progress.ts`；`portal.ts` → `portal/assistant.ts`、`portal/social.ts`。**纯搬运 + 补类型，不改逻辑**，每拆一个跑一次 `pnpm --filter ola-training-backend test`                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| #   | 动作         | 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2.1 | 单行预算     | 路由处理器内一条语句一行；超过 80 字符的内联箭头函数抽成命名函数。先修 `learning.ts` 的 44 行超长行。**现状（2026-11-05，部分完成，按「只对新改文件生效」执行，不做门禁）**：那句「44 行超长行」在同口径下能复现——`git show origin/main:backend/src/learning.ts` 整文件只有 116 行，其中 44 行超过 200 字符，最长一行 1081 字符，一个处理器就是一整行。本轮拆完之后，`backend/src` 83 个文件里「超过 200 字符的行」从 `origin/main` 的 201 处降到 122 处，「一条调用后面还跟着别的语句」的合行从 177 处降到 83 处。剩下的这些不做成命令：`.prettierrc.json` 的 `printWidth` 是 110，长 `import`、单条 `await` 与数组字面量本来就会被写成一行，机械地钉 80 只会让人为了过门禁而手动折行，反而毁掉 blame。                                                                                                                                                                                                                                                                                                                               |
+| 2.2 | 收敛 `any`   | **已完成（2026-11-05）**：`backend/src` 从 `origin/main` 的 81 处降到 1 处，目标 < 30 达成。边界之外不再写 `any`——JSON 与响应体统一经 `backend/src/json-value.ts`（`isRecord`/`recordOf`/`listOf`/`numberOf`/`stringOf`）逐键收窄，数据库行用 `db.ts` 的 `Row`，请求参数与响应体走 `schemas.ts` 的 `pathValue`/`bodyValue` 等边界助手，事务句柄用 `Queryable`。唯一保留的 `any` 是 `Row = Record<string, any>`（数据库行边界）。口径不再是文档里的一句话：`node scripts/count-any.mjs`（`pnpm run any-budget:check`，已进 `verify` 与 CI）剥注释后按独立单词计数，基线 `backend/src/any-budget.json` 逐文件点名，总数、单文件、新文件三条都只许变短。                                                                                                                                                                                                                                                                                                                                                                                  |
+| 2.3 | 按资源拆文件 | **已完成（2026-11-05）**：`learning.ts` → `learning/{exam,training,progress,course-access}.ts`；`portal.ts` → `portal/{assistant,social,helpers}.ts`；`admin.ts` → `admin/{overview,courses-tasks,members,knowledge,questions}.ts`；`learning/training.ts` → `learning/training/{sessions,voice,replies,review}.ts`。**纯搬运 + 补类型，不改逻辑**，每拆一个跑一次 `pnpm --filter ola-training-backend test`。拆的时候修掉了真实的缺陷：`admin/courses-tasks.ts` 里整套 `registerCourseAdmin`/`registerTaskAdmin` 从未被任何文件 import（`git grep` 只命中定义行，外部只用该文件的 `persistCourse`），而它与 `app.ts` 真正挂载的 `admin.ts` 那份已经分叉——副本 `courses/:id` 用 `requireAdmin`、线上用 `requireStaff`，副本自带 `writeTask`、线上走 `tasks-shared.ts`。本轮删副本、把这批路由按线上那份的语义搬进 `admin/`，`admin.ts` 只留编排。尺寸口径由 `scripts/check-file-size.mjs`（`pnpm run file-size:check`，同样进 `verify` 与 CI）固化，基线 `backend/src/file-budget.json` 只登记确实超预算的历史文件，三条判据只许变短。 |
 
-**验收**：三个热文件各 < 15 KB；后端 45 项测试全绿且未修改任何断言；`tsc --noEmit` 通过。
+**验收**：**已达成（2026-11-05，实测）**。三个热文件按同一口径（git 可见源码、UTF-8 + LF 归一后计字节）拆前拆后：`admin.ts` 23,254 B → 最大单文件 11,337 B（`admin/courses-tasks.ts`）；`learning/training.ts` 36,320 B → 11,280 B（`learning/training/voice.ts`）；`portal.ts` 拆前 16,790 B（`origin/main`）→ 最大 12,335 B。`backend/src` 超 15 KB 的文件从 10 个减到 8 个，剩下的 8 个逐个登记在基线里、只许变短。后端测试 144 项全绿（拆前 137 项，新增 7 项是这条尺寸守卫自身的用例），未修改任何既有断言；`tsc --noEmit` 通过；URL、权限与写入语义按拆前那份保持不变。
 
 **回滚**：按文件粒度回退，搬运型改动不涉及行为，可逐个 revert。
 
@@ -98,13 +98,13 @@
 
 ## P3+ · 文档收敛（0.5 天，可与 P2 并行）
 
-| #   | 动作                                                                                                                                                             |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 4.1 | `IMPLEMENTATION_STATUS.md` 压缩为"当前状态 + 未完成边界"单节，历史移交 `CHANGELOG.md`，目标 ≤ 8 KB                                                               |
-| 4.2 | `AI_ANALYSIS.md`、`admin/ADMIN_PLAN.md`、`INTEGRATION_PLAN.md`、`UX_AI_EXECUTION_PLAN.md` 迁入 `docs/history/`；本计划完成后迁入 `docs/`，根 README 只留一行索引 |
-| 4.3 | `WORKSPACE.md` 补充上游本地补丁清单（renderer 的 renderAudio、katex 快照、以及 P1/P2 引入的新补丁）                                                              |
+| #   | 动作                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 4.1 | `IMPLEMENTATION_STATUS.md` 压缩为"当前状态 + 未完成边界"单节，历史移交 `CHANGELOG.md`，目标 ≤ 8 KB。**现状（2026-11-05，未达成）**：实测 17.1 KB，且每批都在往里加"未完成边界"条目。压缩要做的是把「已完成的批次叙述」全部交给 `CHANGELOG.md`，只留状态表与未完成清单——那是一次纯文档搬运，与任何代码改动无关，因此一直排在本轮之后。它和 2.3 治的是同一个病，只是发生在 `.md` 上：`CHANGELOG.md` 91.8 KB、`docs/COMMERCIAL_PLAN.md` 136.6 KB，单文件尺寸守卫目前只覆盖 `backend/src`。 |
+| 4.2 | `AI_ANALYSIS.md`、`admin/ADMIN_PLAN.md`、`INTEGRATION_PLAN.md`、`UX_AI_EXECUTION_PLAN.md` 迁入 `docs/history/`；本计划完成后迁入 `docs/`，根 README 只留一行索引。**已完成（2026-11-05）**：四份都在 `docs/history/`，`PROJECT_ANALYSIS.md` 也迁入 `docs/`，根目录只剩 5 份。                                                                                                                                                                                                           |
+| 4.3 | `WORKSPACE.md` 补充上游本地补丁清单（renderer 的 renderAudio、katex 快照、以及 P1/P2 引入的新补丁）**已完成（2026-11-05）**：清单在 `WORKSPACE.md`，逐文件哈希与差异以 `vendor/openmaic/manifest.json`、`vendor/openmaic/patches/ola-local.patch` 为准，由 `pnpm run openmaic:check` 每次 verify 核对。                                                                                                                                                                                 |
 
-**验收**：根目录 `.md` ≤ 5 个（README、CHANGELOG、WORKSPACE、IMPLEMENTATION_STATUS、CLASSROOM_QA）；任意文档不再出现"覆盖以上旧描述"的自我否定段落。
+**验收**：**已达成（2026-11-05）**。根目录 `.md` = 5 个（README、CHANGELOG、WORKSPACE、IMPLEMENTATION_STATUS、CLASSROOM_QA），`PROJECT_ANALYSIS.md` 连同其活引用一起移到 `docs/`，`docs/` 下 6 份计划与运行文档。"覆盖以上旧描述"式自我否定段落在历次改写中已逐条消除，改为在原文里就地更新口径并标注实测日期。
 
 ## P4 · 验收债（非代码，上线前阻塞）
 
@@ -137,33 +137,37 @@ P4 验收债    视环境    上线前阻塞，与代码改造无关
 
 ## 进度记录
 
-| 阶段        | 状态   | 完成日期   | 验证方式                                                             |
-| ----------- | ------ | ---------- | -------------------------------------------------------------------- |
-| P0 护栏     | 已完成 | 2026-10-26 | `pnpm verify` 本地全绿；`eslint` 0 错 0 抑制残留；CI workflow 已提交 |
-| P1 体积     | 已完成 | 2026-10-26 | 见下方"度量结果"；构建产物实测分块数                                 |
-| P2 后端预算 | 已完成 | 2026-10-26 | 后端 45 项测试未改断言；`tsc --noEmit` 通过                          |
-| P3+ 文档    | 已完成 | 2026-10-26 | 根目录 `.md` 5 个                                                    |
-| P3 双端收敛 | 已完成 | 2026-10-26 | 同名文件 2 个；learner UI 22 项与 H5 35 项测试未改断言通过           |
-| P4 验收债   | 阻塞   | —          | 需 docker compose、真实云模型、外部 App 宿主、真实数据卷             |
+| 阶段        | 状态   | 完成日期   | 验证方式                                                                                                                                                                                                        |
+| ----------- | ------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P0 护栏     | 已完成 | 2026-10-26 | `pnpm verify` 本地全绿；`eslint` 0 错 0 抑制残留；CI workflow 已提交                                                                                                                                            |
+| P1 体积     | 已完成 | 2026-10-26 | 见下方"度量结果"；构建产物实测分块数                                                                                                                                                                            |
+| P2 后端预算 | 已完成 | 2026-11-05 | 2.2/2.3 在 11-05 才真正落地：`any` 81→1（`any-budget:check`）、三个热文件全部 < 15 KB（`file-size:check`）；后端 144 项测试未改断言、`tsc --noEmit` 通过。原记 2026-10-26 与"45 项"是当时的口径，均已被实测覆盖 |
+| P3+ 文档    | 已完成 | 2026-11-05 | 根目录 `.md` 实测 5 个（`PROJECT_ANALYSIS.md` 迁 `docs/`）；4.2/4.3 落地，4.1（`IMPLEMENTATION_STATUS.md` ≤ 8 KB）未达成，实测 17.1 KB，约目标的两倍，见 4.1 现状                                               |
+| P3 双端收敛 | 已完成 | 2026-10-26 | 同名文件 2 个；learner UI 22 项与 H5 35 项测试未改断言通过                                                                                                                                                      |
+| P4 验收债   | 阻塞   | —          | 需 docker compose、真实云模型、外部 App 宿主、真实数据卷                                                                                                                                                        |
 
 ### 度量结果（改造后）
 
-| 指标                     | 改造前           | 改造后                                                    |
-| ------------------------ | ---------------- | --------------------------------------------------------- |
-| 测试套件                 | 7 个，177 项     | 7 个，177 项，断言零改动                                  |
-| `admin/dist`             | 320 JS / 12.0 MB | 99 文件 / 5.82 MB（JS 31 / 4.45 MB）                      |
-| `learner/dist`           | 16.7 MB          | 103 文件 / 5.98 MB（JS 30 / 3.97 MB）                     |
-| `frontend/dist`          | —                | 105 文件 / 6.04 MB（JS 30 / 3.97 MB）                     |
-| `public/assets` 死资源   | 8.28 MB          | 0（保留 `whale-header-decoration.png`，助手组件仍在引用） |
-| 同名重复文件（两学员端） | 7                | 2（仅 `App.tsx`、`main.tsx`）                             |
-| `backend/src` 的 `any`   | 81（同口径实测） | 1（`node scripts/count-any.mjs`；旧口径曾记 25）          |
-| 根目录 `.md`             | 9 个             | 5 个                                                      |
+| 指标                     | 改造前                                      | 改造后                                                      |
+| ------------------------ | ------------------------------------------- | ----------------------------------------------------------- |
+| 测试套件                 | 7 个，177 项（`origin/main`）               | 7 个，312 项，既有断言零改动                                |
+| `admin/dist`             | 320 JS / 12.0 MB                            | 99 文件 / 5.82 MB（JS 31 / 4.45 MB）                        |
+| `learner/dist`           | 16.7 MB                                     | 103 文件 / 5.98 MB（JS 30 / 3.97 MB）                       |
+| `frontend/dist`          | —                                           | 105 文件 / 6.04 MB（JS 30 / 3.97 MB）                       |
+| `public/assets` 死资源   | 8.28 MB                                     | 0（保留 `whale-header-decoration.png`，助手组件仍在引用）   |
+| 同名重复文件（两学员端） | 7                                           | 2（仅 `App.tsx`、`main.tsx`）                               |
+| `backend/src` 的 `any`   | 81（同口径实测）                            | 1（`node scripts/count-any.mjs`；旧口径曾记 25）            |
+| 根目录 `.md`             | 9 个                                        | 5 个（`PROJECT_ANALYSIS.md` 迁至 `docs/`）                  |
+| `backend/src` 超 15 KB   | 4 个（`origin/main` 25 个文件 / 178,712 B） | 8 个登记在册，最大 24,444 B，`--ref` 可复查                 |
+| 后端单文件尺寸守卫       | 无（只在文档里写了一句「< 15 KB」）         | `pnpm run file-size:check` + `backend/src/file-budget.json` |
 
-P0 验收补充：`eslint.config.mjs` + `eslint-suppressions.json` 让存量问题按文件计数冻结，新代码不得新增；`scripts/check-format.mjs` 只校验新增与本次改动文件，存量文件不做一次性重排。
+P0 验收补充：`eslint.config.mjs` + `eslint-suppressions.json` 让存量问题按文件计数冻结，新代码不得新增；`scripts/check-format.mjs` 只校验新增与本次改动文件，存量文件不做一次性重排。改动集用 `--diff-filter=AMR`（2026-11-05 补：`--diff-filter` 只匹配主状态字母，`git mv` 后又改内容的文件是 `RM`，漏掉 `R` 等于让改名文件逃过整条门禁）。
 
 P1 补充：shiki 走 `shiki/core` + 17 种显式语言 + `createJavaScriptRegexEngine`，补丁以 `[OLA PATCH]` 标注并写入 `shared/openmaic-baseline.json` 与 `WORKSPACE.md`。
 
-P2 补充：`learning.ts` → `learning/{exam,training,progress,course-access,types,index}.ts`，`portal.ts` → `portal/{assistant,social,helpers,index}.ts`，`admin.ts` 保留路由注册、资源实现移至 `admin/{courses-tasks,shared}.ts`。均为纯搬运加类型补充。
+P2 补充：`learning.ts` → `learning/{exam,training,progress,course-access,types,index}.ts`，`portal.ts` → `portal/{assistant,social,helpers,index}.ts`，`admin.ts` 与 `learning/training.ts` 的资源实现分别移至 `admin/{overview,courses-tasks,members,knowledge,questions,shared}.ts` 与 `learning/training/{sessions,voice,replies,review,shared}.ts`。均为纯搬运加类型补充。
+
+P2·2.3 补充（2026-11-05）：这一条拆出来的最大收获不是文件变小，而是**发现了 `admin/courses-tasks.ts` 里压着一整套从未被 import 的老师端路由**（`registerCourseAdmin`/`registerTaskAdmin`，`git grep registerCourseAdmin HEAD` 只命中定义行）。真正在跑的是 `app.ts:51` 挂载的 `admin.ts` 那份，那个文件外部只引走 `persistCourse`。两份代码已经分叉到可判定的程度：那份副本用 `requireAdmin`，线上用 `requireStaff`；那份自带 `writeTask`，线上走 `tasks-shared.ts`。留着它的代价不是"死代码不好看"，而是下一次有人按它改逻辑，会改出一条看起来生效、实际不生效的权限与写入路径。本轮删除副本、让 `admin.ts` 只剩把六件事编排起来的 `registerAdmin`，URL、权限与写入语义一律按线上那份保留。**尺寸这条也变成命令**：`scripts/check-file-size.mjs` 按 git 可见源码（含未跟踪新文件）以 UTF-8 + LF 归一后计字节，15 KB 一条线，三条判据只许变短——单文件不许超过登记值、超预算文件总数不许变多、没登记就超预算一律违规。`--ref` 让「拆之前是多少」成为一条命令的输出（`HEAD`：10 个超预算，`training.ts` 36,320 B、`admin.ts` 23,254 B；`origin/main`：4 个），拆完之后 `--write` 把口径收紧。护栏是 `backend/tests/file-budget.test.ts`（7 例，一律走 CLI 不 import 内部函数），其中一条专门盯"历史依赖型断言自己会失效"这件事：`--ref` 的用例只断言结构与单调性，不断言某个具体文件还在不在。
 
 P2·2.2 补充（2026-11-05）：`any` 的收敛没有走「全部换成 zod `infer`」这条路——路由入口的请求体本来就已由 zod 校验并推断，剩余绝大多数 `any` 在**模型与上游返回的 JSON**上（生成结果、ASR/TTS 响应、助手检索结果、OpenMAIC 桥），那些形状不由提示词之外的任何 schema 约束，逐处补 `infer` 等于把猜测写成类型。改法是承认未知：`backend/src/json-value.ts` 提供 `isRecord`/`recordOf`/`listOf`/`numberOf`/`stringOf` 五个收窄原语，取值时显式承认来源不可信；数据库行走 `db.ts` 的 `Row`；Fastify 的 `req.params`/`req.body` 是 `unknown`，由 `schemas.ts` 的 `pathValue`/`pathId`/`bodyValue`/`fieldValue` 收口；事务句柄统一为 `Queryable`。口径由 `scripts/count-any.mjs` 固化为一条命令（剥注释、独立单词、只数 git 跟踪源码），`--ref` 让「改造前是多少」可复查，基线逐文件点名并进 `verify` 与 CI。行为逐点核对，两处刻意改变得更稳：`filterAssistantResult` 不再因存量空结果抛错，不可用的引用 id 直接跳过而不再发起注定为空的查询。
 

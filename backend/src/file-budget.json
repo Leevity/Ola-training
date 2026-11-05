@@ -1,0 +1,41 @@
+{
+  "note": "backend/src 单文件尺寸基线，口径见 scripts/check-file-size.mjs（git 可见源码按 UTF-8 + LF 计字节，未跟踪新文件也算）。rows 只登记超过 limit 的文件，三条判据只许变短：单文件不许超过登记值、超预算文件总数不许变多、没登记就超预算一律违规。拆成多个小文件让 total 变大是允许的——预算管的是「改一处要读完一整份」。把大文件拆小之后运行 `node scripts/check-file-size.mjs --write` 收紧口径。",
+  "scope": "backend/src",
+  "limit": 15360,
+  "files": 8,
+  "total": 560960,
+  "rows": [
+    {
+      "file": "backend/src/auth/lifecycle.ts",
+      "bytes": 24444
+    },
+    {
+      "file": "backend/src/authoring.ts",
+      "bytes": 21615
+    },
+    {
+      "file": "backend/src/auth.ts",
+      "bytes": 19078
+    },
+    {
+      "file": "backend/src/generation/index.ts",
+      "bytes": 19010
+    },
+    {
+      "file": "backend/src/org.ts",
+      "bytes": 16600
+    },
+    {
+      "file": "backend/src/org-content.ts",
+      "bytes": 16212
+    },
+    {
+      "file": "backend/src/reports.ts",
+      "bytes": 15891
+    },
+    {
+      "file": "backend/src/platform.ts",
+      "bytes": 15424
+    }
+  ]
+}

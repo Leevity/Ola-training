@@ -6,7 +6,7 @@
 
 启动见 [PC 学员端说明](learner/README.md)、[管理端说明](admin/README.md)。技术选择与接口、备份见 [后端说明](backend/README.md)。早期分析与历史计划保留在 `docs/history/`，实际状态以当前 README、[实施状态](IMPLEMENTATION_STATUS.md) 和代码为准。
 
-三端和 OpenMAIC 的当前能力与未完成边界见 [实施状态](IMPLEMENTATION_STATUS.md)，工程改造计划与度量见 [改造计划](docs/REFACTOR_PLAN.md)，商用化阶段见 [商用改造完善计划](docs/COMMERCIAL_PLAN.md)。管理端“AI 课堂能力”已加入企业模型配置与连接验证、资料解析、大纲审阅和本地制课任务；说明见 [模型配置](backend/AI_CONFIGURATION.md) 和 [本地制课](backend/AUTHORING.md)。本地 OpenMAIC 编辑器、播放器、发布快照和课堂运行记录已接入管理端/PC/H5。PC→H5 接续学习和管理报告已浏览器实测，见 [验收记录](CLASSROOM_QA.md)。企业/部门/成员内容权限统一覆盖详情、文件与助手引用。真实云模型与语音供应商需管理员在对应设置页配置，配置后可用「验证已保存配置」自检；外部 App 宿主未实测，见 [嵌入协议](frontend/APP_EMBEDDING.md)。手工课件和本地测试模型不能替代真实 AI 验收。实时 PBL 导师与全双工语音不在本期范围。三端共享视觉令牌位于 `shared/design-tokens.css`。
+三端和 OpenMAIC 的当前能力与未完成边界见 [实施状态](IMPLEMENTATION_STATUS.md)，工程改造计划与度量见 [改造计划](docs/REFACTOR_PLAN.md)，现状分析与风险清单见 [项目分析](docs/PROJECT_ANALYSIS.md)，商用化阶段见 [商用改造完善计划](docs/COMMERCIAL_PLAN.md)。管理端“AI 课堂能力”已加入企业模型配置与连接验证、资料解析、大纲审阅和本地制课任务；说明见 [模型配置](backend/AI_CONFIGURATION.md) 和 [本地制课](backend/AUTHORING.md)。本地 OpenMAIC 编辑器、播放器、发布快照和课堂运行记录已接入管理端/PC/H5。PC→H5 接续学习和管理报告已浏览器实测，见 [验收记录](CLASSROOM_QA.md)。企业/部门/成员内容权限统一覆盖详情、文件与助手引用。真实云模型与语音供应商需管理员在对应设置页配置，配置后可用「验证已保存配置」自检；外部 App 宿主未实测，见 [嵌入协议](frontend/APP_EMBEDDING.md)。手工课件和本地测试模型不能替代真实 AI 验收。实时 PBL 导师与全双工语音不在本期范围。三端共享视觉令牌位于 `shared/design-tokens.css`。
 
 当前统一使用根 pnpm 工作区安装、构建及测试，见 [工作区说明](WORKSPACE.md)。
 

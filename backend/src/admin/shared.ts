@@ -1,25 +1,15 @@
 import type { FastifyRequest } from 'fastify';
-import type { Queryable } from '../db.ts';
-import { bad } from '../errors.ts';
-import { id } from '../schemas.ts';
+import { pathId } from '../schemas.ts';
 
+/** 管理端各资源模块共用的路由前缀——URL 里仍是 `tenantId`，改名见 `docs/PROJECT_ANALYSIS.md` 风险第 10 条。 */
 export const prefix = '/api/tenants/:tenantId';
 
-export const resourceId = (req: FastifyRequest) => id.parse((req.params as { id: string }).id);
+/** 路径里的资源 id。走 `schemas.ts` 的边界助手，不把整个 `params` 断言成已知形状。 */
+export const resourceId = (req: FastifyRequest) => pathId(req.params);
 
 export const unique = (values: string[]) => new Set(values).size === values.length;
 
-export async function assertRefs(
-  tx: Queryable,
-  tenantId: string,
-  table: 'courses' | 'members' | 'knowledge',
-  ids: string[],
-) {
-  if (!unique(ids)) throw bad('关联记录不能重复');
-  for (const ref of ids)
-    if (!(await tx.query(`SELECT 1 FROM ${table} WHERE tenant_id=$1 AND id=$2`, [tenantId, ref])).rows.length)
-      throw bad('关联记录不存在或不属于本企业');
-}
+/** 关联引用校验只有 `tasks-shared.ts` 那一份定义，租户端与组织端共用。 */
 
 /** One question as stored in the `questions.data` column. */
 export type QuestionData = { active?: boolean; points: number };

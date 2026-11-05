@@ -50,6 +50,12 @@ jobs:
       - name: Check backend any budget
         run: pnpm run any-budget:check
 
+      # Backend file-size budget: every git-visible source file under `backend/src` is counted
+      # in UTF-8 + LF bytes. A file over 15 KB must be named in the register, a registered file
+      # may not grow past its registered size, and the number of over-budget files may not rise.
+      - name: Check backend file size budget
+        run: pnpm run file-size:check
+
       # Design tokens: every literal that already equals a shared token (or is within
       # ΔE<1 of one, i.e. the same colour written by hand twice) must be a var(), the
       # compatibility aliases must be gone, and the per-file count of off-palette

@@ -55,10 +55,10 @@ git filter-repo --path OpenMAIC --invert-paths          # 或者整目录移出�
 
 第一步要注意：`assets/` 里 `logo-horizontal.png`、`banner.png`、`feishu-qrcode.png` 被上游的 `app/page.tsx`、`lib/brand/brand-config.ts`、`components/stage/scene-sidebar.tsx`、`components/workbench/workspace-shell.css` 引用。我们从不构建那个 Next 应用，但桥接模式若启用，落地页会缺图。
 
-工具选择上有个先例可复用：此前的口令清理用 `git filter-branch --index-filter` 重写了同一批未推送提交（见 `PROJECT_ANALYSIS.md` 风险 11），流程与验证方式（删 `refs/original`、过期 reflog、`git gc --prune=now`、`git cat-file --batch-all-objects` 全对象扫描）可以直接照搬。`git filter-repo` 快得多，但通常要求在全新克隆里跑，且会移除 `origin` 远端配置，需要重新添加。
+工具选择上有个先例可复用：此前的口令清理用 `git filter-branch --index-filter` 重写了同一批未推送提交（见 `docs/PROJECT_ANALYSIS.md` 风险 11），流程与验证方式（删 `refs/original`、过期 reflog、`git gc --prune=now`、`git cat-file --batch-all-objects` 全对象扫描）可以直接照搬。`git filter-repo` 快得多，但通常要求在全新克隆里跑，且会移除 `origin` 远端配置，需要重新添加。
 
 ## 移出之后要一并处理
 
 - 删掉本目录与 `scripts/openmaic-vendor.mjs`，把 `openmaic:check` 从 `verify` 链里移除；如果走 registry 路线，改成一枚校验包版本的检查。
-- `shared/openmaic-baseline.json` 的 `packages` 版本号变成真实依赖版本；`PROJECT_ANALYSIS.md` 第 1 节与风险 1、12 改写；`pnpm-workspace.yaml` 与 `pnpm-lock.yaml` 重新生成。
+- `shared/openmaic-baseline.json` 的 `packages` 版本号变成真实依赖版本；`docs/PROJECT_ANALYSIS.md` 第 1 节与风险 1、12 改写；`pnpm-workspace.yaml` 与 `pnpm-lock.yaml` 重新生成。
 - 测试基线里那两条与快照耦合的用例（`backend/tests/backend.test.ts` 直接 import `OpenMAIC/lib/server/identity/host/ola-training.ts`，`backend/tsconfig.json` 的 `@/lib/server/identity` 路径映射）需要跟着换来源。
