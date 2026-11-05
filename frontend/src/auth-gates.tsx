@@ -9,6 +9,7 @@ import {
   oneTimeCodeField,
   validateNewPassword,
 } from '../../shared/auth-gates.ts';
+import { orgAccessCopy } from '../../shared/org-access.ts';
 import * as api from '@ola/learner-client';
 
 // 一次性链接的解析规则是三端共用的，这里只做转发，调用方不需要知道 shared 的路径。
@@ -283,6 +284,27 @@ export function MobileMfaBind({ onDone }: { onDone: () => void }) {
         </>
       )}
       {error && <ErrorNote message={error} />}
+    </Shell>
+  );
+}
+
+/**
+ * 没有可用组织时的落地页：个人账号还没入组，或所属组织已被停用/解散。
+ * 收口前这里是一个空的「当前企业」下拉框，用户只能看到学习数据出不来。
+ */
+export function MobileNoOrganization({
+  user,
+  onSignOut,
+}: {
+  user: { tenantId?: string };
+  onSignOut: () => void;
+}) {
+  const copy = orgAccessCopy(user);
+  return (
+    <Shell title={copy.title} description={copy.hint}>
+      <button className="primary-button" onClick={onSignOut}>
+        {copy.action}
+      </button>
     </Shell>
   );
 }

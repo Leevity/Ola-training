@@ -5,12 +5,14 @@ import type { Overview, User, Tenant } from '@ola/learner-client/types';
 import { installAppBridge } from './app-bridge';
 import { OfflineBanner } from '@ola/classroom-ui/app-boundary';
 import { watchLearningRefresh } from '../../shared/learner-refresh';
+import { canEnterWorkspace } from '../../shared/org-access';
 import { Context, type Portal, type Session } from './portal-context';
 import {
   MobileChangePassword,
   MobileForgotPassword,
   MobileInvite,
   MobileMfaBind,
+  MobileNoOrganization,
   MobileResetPassword,
   parseAuthLink,
 } from './auth-gates';
@@ -78,7 +80,12 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     const request = ++overviewRequest.current;
     const nextSession = await api.me();
     // 强制改密/綁定期间 /learn/overview 会被服务端拒绝，不要把它当成故障。
-    if (nextSession.mustChangePassword || nextSession.mfaRequired) {
+    // 没有可用组织时也不请求：此刻学习数据不属于任何企业，空态比一次注定为空的读取更诚实。
+    if (
+      nextSession.mustChangePassword ||
+      nextSession.mfaRequired ||
+      !canEnterWorkspace(nextSession.tenants)
+    ) {
       if (request === overviewRequest.current) {
         setSession(nextSession);
         setMustChangePassword(Boolean(nextSession.mustChangePassword));
@@ -119,6 +126,20 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     } finally {
       sessionChanging.current = false;
       setLoading(false);
+    }
+  };
+  const signOut = async () => {
+    if (!allowLeaving()) return;
+    sessionChanging.current = true;
+    overviewRequest.current++;
+    try {
+      await api.logout();
+      setSession(null);
+      setData(null);
+      setMustChangePassword(false);
+      setMfaRequired(false);
+    } finally {
+      sessionChanging.current = false;
     }
   };
   useEffect(() => {
@@ -195,6 +216,9 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     ) : (
       <Login onLogin={connect} onForgot={() => setMode('forgot')} />
     );
+  // 没有可用组织时不要进入学习空间：账号设置里的切换器会是空的，看不出问题出在哪。
+  if (!canEnterWorkspace(session.tenants))
+    return <MobileNoOrganization user={session.user} onSignOut={() => void signOut()} />;
   if (!data)
     return (
       <div className="app-shell">
@@ -206,20 +230,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     data,
     refresh: loadOverview,
     notify: setToast,
-    logout: async () => {
-      if (!allowLeaving()) return;
-      sessionChanging.current = true;
-      overviewRequest.current++;
-      try {
-        await api.logout();
-        setSession(null);
-        setData(null);
-        setMustChangePassword(false);
-        setMfaRequired(false);
-      } finally {
-        sessionChanging.current = false;
-      }
-    },
+    logout: signOut,
     changeTenant: async (id) => {
       if (!allowLeaving()) return;
       if (sessionChanging.current) return;

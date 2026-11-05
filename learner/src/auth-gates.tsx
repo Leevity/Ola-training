@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Check, Copy, KeyRound, Loader2, MailCheck, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, Copy, KeyRound, Loader2, LogOut, MailCheck, ShieldCheck } from 'lucide-react';
 import { useAuthSubmit, useCopy, useLoadInfo } from '@ola/classroom-ui/auth-form';
 import {
   AUTH_COPY as COPY,
@@ -9,6 +9,7 @@ import {
   oneTimeCodeField,
   validateNewPassword,
 } from '../../shared/auth-gates.ts';
+import { orgAccessCopy } from '../../shared/org-access.ts';
 import * as api from './api';
 
 // 一次性链接的解析规则是三端共用的，这里只做转发，调用方不需要知道 shared 的路径。
@@ -335,6 +336,22 @@ export function MfaBind({ onDone, onSignOut }: { onDone: () => void; onSignOut: 
       {error && <ErrorNote message={error} />}
       <button type="button" className="text-btn" onClick={onSignOut}>
         {COPY.mfa.signOut}
+      </button>
+    </Gate>
+  );
+}
+
+/**
+ * 没有可用组织时的落地页：个人账号还没入组，或所属组织已被停用/解散。
+ * 收口前这里是一个空的「切换企业」下拉框，用户只能看到学习数据出不来。
+ */
+export function NoOrganization({ user, onSignOut }: { user: { tenantId?: string }; onSignOut: () => void }) {
+  const copy = orgAccessCopy(user);
+  return (
+    <Gate eyebrow="学习空间" title={copy.title} description={copy.hint}>
+      <button className="btn primary full" onClick={onSignOut}>
+        <LogOut size={18} />
+        {copy.action}
       </button>
     </Gate>
   );

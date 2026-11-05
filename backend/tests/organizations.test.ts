@@ -90,6 +90,17 @@ test('注册、申请创建组织、平台审核、邀请与接受邀请，多�
   assert.equal(empty.statusCode, 200, empty.body);
   assert.deepEqual(empty.json().organizations, []);
 
+  // 未入组的个人账号：列表为空，连停放租户也切不进去。收口前列表按 members 推、切换按 org_members 推，
+  // 两套规则会给出「列表里没有、却能切过去」这类自相矛盾的会话。
+  const listed = async (c: Client) =>
+    ((await call(c, 'GET', '/api/auth/me')).json().tenants as { id: string }[]).map((t) => t.id);
+  assert.deepEqual(await listed(founder), [], '个人账号没有可切换组织');
+  assert.equal(
+    (await call(founder, 'POST', '/api/auth/switch-tenant', { tenantId: 'default' })).statusCode,
+    403,
+    '知道停放租户的 id 也不能把会话切过去',
+  );
+
   // —— 申请创建组织：平台待审列表能看到，申请人不能重复提交 ——
   const applied = await call(founder, 'POST', '/api/org-applications', {
     name: '苏州云链文化传播有限公司',
@@ -317,4 +328,79 @@ test('注册、申请创建组织、平台审核、邀请与接受邀请，多�
   const audit = (await call(platform, 'GET', '/api/platform/audit')).json().items.map((a: any) => a.action);
   for (const action of ['通过组织创建申请', '停用账号', '生成密码重置链接'])
     assert.ok(audit.includes(action), `审计缺少 ${action}`);
+
+  // —— 可切换组织与成员关系同一口径 ——
+  // specialist 通过加入申请进入第二家组织，于是可切换列表应当等于成员关系集合（按 id 排序）。
+  assert.equal(
+    (await call(specialist, 'POST', '/api/org-join-requests', { orgId: otherId, message: '跨组织验收' }))
+      .statusCode,
+    200,
+  );
+  const otherRequests = (await call(platform, 'GET', `/api/orgs/${otherId}/join-requests`)).json().items;
+  assert.equal(
+    (
+      await call(platform, 'POST', `/api/orgs/${otherId}/join-requests/${otherRequests[0].id}/review`, {
+        approved: true,
+      })
+    ).statusCode,
+    200,
+  );
+  const expected = [orgId, otherId].sort();
+  assert.deepEqual(await listed(specialist), expected, '可切换组织必须与成员关系同集合');
+  assert.equal(
+    (await call(specialist, 'POST', '/api/auth/switch-tenant', { tenantId: otherId })).statusCode,
+    200,
+  );
+
+  // 老控制台停用成员时只写 members 的话，org_members 仍是 active，列表会把他算进去。
+  // 先让 founder 从停放租户切进自己的组织：收口前会话快照里没有组织，切换器列得出来却切不进去，
+  // 只能退出重登；现在成员关系成立即可切换，切换后租户级（老控制台）接口随之可用。
+  assert.deepEqual(await listed(founder), [orgId]);
+  assert.equal((await call(founder, 'POST', '/api/auth/switch-tenant', { tenantId: orgId })).statusCode, 200);
+  const legacyMembers = await call(founder, 'GET', `/api/tenants/${orgId}/members`);
+  assert.equal(legacyMembers.statusCode, 200, legacyMembers.body);
+  const legacyRow = (legacyMembers.json().items as any[]).find((m) => m.email === 'specialist@example.com');
+  assert.ok(legacyRow, '邀请接受的成员应当在老表里有一条带账号的记录');
+  const saveLegacyMember = (active: boolean) =>
+    call(founder, 'PUT', `/api/tenants/${orgId}/members/${legacyRow.id}`, {
+      id: legacyRow.id,
+      name: legacyRow.name,
+      employeeNo: legacyRow.employeeNo,
+      department: legacyRow.department || '综合部',
+      role: legacyRow.role,
+      active,
+    });
+  assert.equal((await saveLegacyMember(false)).statusCode, 200);
+  assert.equal(
+    (
+      await db.query(
+        'SELECT status FROM org_members WHERE org_id=$1 AND account_id=(SELECT id FROM accounts WHERE email=$2)',
+        [orgId, 'specialist@example.com'],
+      )
+    ).rows[0].status,
+    'inactive',
+    '老表停用成员必须同步组织层，否则成员关系仍说他是活跃成员',
+  );
+  assert.deepEqual(await listed(specialist), [otherId], '停用后这家组织不再可切');
+  assert.equal(
+    (await call(specialist, 'POST', '/api/auth/switch-tenant', { tenantId: orgId })).statusCode,
+    403,
+  );
+  // 重新启用后列表与切换一起恢复：证明收回的只是这条状态，不是把成员关系写坏了。
+  assert.equal((await saveLegacyMember(true)).statusCode, 200);
+  assert.deepEqual(await listed(specialist), expected);
+
+  // 组织被停用：只翻 status 列，隔离读规则（平台端点还会顺手删掉该组织的会话）。
+  await db.query("UPDATE organizations SET status='suspended' WHERE id=$1", [otherId]);
+  try {
+    assert.deepEqual(await listed(specialist), [orgId], '停用的组织不该出现在切换器里');
+    assert.equal(
+      (await call(specialist, 'POST', '/api/auth/switch-tenant', { tenantId: otherId })).statusCode,
+      403,
+      '切进已停用的组织只会在下一步被 liveOrg 拒绝',
+    );
+  } finally {
+    await db.query("UPDATE organizations SET status='active' WHERE id=$1", [otherId]);
+  }
+  assert.deepEqual(await listed(specialist), expected, '恢复后组织重新可选');
 });

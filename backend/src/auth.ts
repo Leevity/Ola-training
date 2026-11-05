@@ -302,12 +302,9 @@ export async function registerAuth(app: FastifyInstance, db: Database, config: C
     csrf: req.actor!.csrf,
     mustChangePassword: req.actor!.mustChangePassword,
     mfaRequired: req.actor!.mfaRequired,
-    tenants: (
-      await db.query(
-        'SELECT t.id,t.name,t.short_name AS "shortName" FROM tenants t JOIN members m ON m.tenant_id=t.id WHERE m.account_id=$1 AND m.active=TRUE ORDER BY t.id',
-        [req.actor!.accountId],
-      )
-    ).rows,
+    // 收口前这里只 JOIN members：靠邀请或加入申请进组的账号只写 org_members，于是切换器是空的，
+    // 而切换器与 switch-tenant 一旦口径不同，用户就会看到「列表里没有、却能切过去」或反之。
+    tenants: await switchableTenants(db, req.actor!.accountId),
   }));
   app.post('/api/auth/logout', async (req, reply) => {
     await db.query('DELETE FROM sessions WHERE token_hash=$1', [req.actor!.sessionHash]);
@@ -316,16 +313,17 @@ export async function registerAuth(app: FastifyInstance, db: Database, config: C
   });
   app.post('/api/auth/switch-tenant', async (req) => {
     const tenantId = id.parse((req.body as any)?.tenantId);
-    // 组织成员关系以 org_members 为准：新加入组织的账号可能还没有 members 记录。
-    const membership = await db.query(
-      `SELECT 1 FROM org_members WHERE org_id=$1 AND account_id=$2 AND status='active'
-       UNION ALL
-       SELECT 1 FROM members WHERE tenant_id=$1 AND account_id=$2 AND active=TRUE LIMIT 1`,
-      [tenantId, req.actor!.accountId],
-    );
-    if (!membership.rows.length) throw forbidden();
-    if (req.actor!.liveSession === false)
-      throw new HttpError(403, 'ORG_FORBIDDEN', '个人账号尚未加入任何组织，请先接受邀请或通过加入申请');
+    // 与 /auth/me 的组织列表用同一份成员关系；原先这里另写了一条 org_members UNION members 的查询，
+    // 既不看组织状态，也和列表各说各话。
+    // 判定只看成员关系，不再按会话快照（liveSession）拒绝：申请刚通过、账号还停在停放租户时，
+    // 成员关系已经成立，早先的写法会让列表里有、切换却回 403，用户除了退出重登没有别的路。
+    const allowed = await membershipsOf(db, req.actor!.accountId);
+    if (!allowed.some((m) => m.orgId === tenantId))
+      throw new HttpError(
+        403,
+        'ORG_FORBIDDEN',
+        allowed.length ? '你不在该组织中，无法访问' : '个人账号尚未加入任何组织，请先接受邀请或通过加入申请',
+      );
     await db.query('UPDATE sessions SET tenant_id=$1 WHERE token_hash=$2', [
       tenantId,
       req.actor!.sessionHash,
@@ -376,6 +374,26 @@ export async function registerAuth(app: FastifyInstance, db: Database, config: C
 
   await registerLifecycleRoutes(app, db, config);
 }
+/**
+ * 可切换的组织列表：成员关系（`membershipsOf`）决定「有哪些」，`tenants` 表提供展示名。
+ * 组织行存在且状态非 active 时不再列出——停用的组织切过去只会被 `liveOrg` 拒绝，
+ * 列在切换器里等于给用户一个必然失败的选项。
+ * 用 LEFT JOIN 而不是 INNER JOIN：库里的租户行万一还没回填出组织行（老库、异常中断），
+ * 保持与收口前一致的行为，不要让列表凭空少一项。
+ */
+async function switchableTenants(db: Database, accountId: string) {
+  const orgIds = (await membershipsOf(db, accountId)).map((m) => m.orgId);
+  if (!orgIds.length) return [];
+  return (
+    await db.query(
+      `SELECT t.id,t.name,t.short_name AS "shortName" FROM tenants t
+       LEFT JOIN organizations o ON o.id=t.id
+       WHERE t.id=ANY($1::text[]) AND (o.id IS NULL OR o.status='active') ORDER BY t.id`,
+      [orgIds],
+    )
+  ).rows;
+}
+
 export const publicActor = (a: Actor) => ({
   id: a.accountId,
   email: a.email,

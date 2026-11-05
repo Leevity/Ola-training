@@ -86,6 +86,10 @@ export async function registerAdmin(app:FastifyInstance,db:Database,config:Confi
     await tx.query(`INSERT INTO members(id,tenant_id,name,employee_no,department,role,active) VALUES($1,$2,$3,$4,$5,$6,$7)
       ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,employee_no=EXCLUDED.employee_no,department=EXCLUDED.department,role=EXCLUDED.role,active=EXCLUDED.active WHERE members.tenant_id=EXCLUDED.tenant_id`,[memberId,a.tenantId,input.name,input.employeeNo,input.department,input.role,input.active]);
     if(!input.active&&prior?.account_id)await tx.query('DELETE FROM sessions WHERE account_id=$1 AND tenant_id=$2',[prior.account_id,a.tenantId]);
+    // 组织层同步：老表只管 members 的话，被停用的成员在 org_members 里仍是 active，
+    // 而 /auth/me 的组织列表、switch-tenant 与 requireTenant 都以成员关系（org_members 优先）为准，
+    // 于是「这里已经停用、那里还能进」——与 org.ts 的成员 PUT 互为反向，两张表不能再各写各的。
+    if(prior?.account_id)await tx.query('UPDATE org_members SET role=$1,department=$2,status=$3 WHERE org_id=$4 AND account_id=$5',[input.role==='企业管理员'?'owner':input.role==='学员'?'member':'manager',input.department,input.active?'active':'inactive',a.tenantId,prior.account_id]);
     return getMember(tx,a.tenantId,memberId);
   });
  };

@@ -1,4 +1,5 @@
 import { allowLeaving, navigateHash, watchHashRoute } from '../../shared/navigation-guard';
+import { canEnterWorkspace } from '../../shared/org-access';
 import { watchLearningRefresh } from '../../shared/learner-refresh';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -46,6 +47,7 @@ import {
   ForgotPassword,
   InvitePage,
   MfaBind,
+  NoOrganization,
   ResetPassword,
   parseAuthLink,
 } from './auth-gates';
@@ -84,6 +86,10 @@ export default function App() {
       sessionChanging.current = false;
       setLoading(false);
     }
+  };
+  const signOut = async () => {
+    await api.logout().catch(() => undefined);
+    setSession(null);
   };
   const switchTenant = async (tenantId: string) => {
     if (!session || sessionChanging.current || !allowLeaving()) return;
@@ -141,32 +147,17 @@ export default function App() {
       <InvitePage token={link.token} onDone={finishLink} />
     );
   if (session?.mustChangePassword)
-    return (
-      <ChangePassword
-        forced
-        onDone={() => void load()}
-        onSignOut={async () => {
-          await api.logout().catch(() => undefined);
-          setSession(null);
-        }}
-      />
-    );
-  if (session?.mfaRequired)
-    return (
-      <MfaBind
-        onDone={() => void load()}
-        onSignOut={async () => {
-          await api.logout().catch(() => undefined);
-          setSession(null);
-        }}
-      />
-    );
+    return <ChangePassword forced onDone={() => void load()} onSignOut={signOut} />;
+  if (session?.mfaRequired) return <MfaBind onDone={() => void load()} onSignOut={signOut} />;
   if (!session)
     return mode === 'forgot' ? (
       <ForgotPassword onDone={() => setMode('login')} />
     ) : (
       <Login onLogin={load} onForgot={() => setMode('forgot')} />
     );
+  // 没有可用组织时不要渲染工作台：切换器是空的，学习数据也不属于任何组织，用户只会看到一片空白。
+  if (!canEnterWorkspace(session.tenants))
+    return <NoOrganization user={session.user} onSignOut={signOut} />;
   return (
     <Workspace
       key={session.user.tenantId + session.user.id}
