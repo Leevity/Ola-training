@@ -92,11 +92,7 @@ export async function orgFromRequest(req: FastifyRequest, db: Queryable, level: 
       a.memberships = fresh;
       const own = fresh.find((m) => m.orgId === orgId);
       // 管理层接口还要看企业角色，会话没有成员时按组织角色给一个等价的企业角色。
-      if (own)
-        Object.assign(a, {
-          liveSession: true,
-          role: own.role === 'owner' ? '企业管理员' : own.role === 'member' ? '学员' : '部门管理员',
-        });
+      if (own) a.role = own.role === 'owner' ? '企业管理员' : own.role === 'member' ? '学员' : '部门管理员';
     }
   }
   requireOrg(a, orgId, level);

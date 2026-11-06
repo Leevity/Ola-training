@@ -1,5 +1,13 @@
 # 更新记录
 
+## 2026-11-06（第十三批）— 风险第 7 条闭合：个人账号也要过 CSRF 这道，而令牌一直都在
+
+- **要修的不是「缺令牌」，是「没把令牌读回来」**。`backend/src/auth.ts` 的 `authenticate()` 在主查询（会话 JOIN accounts JOIN members）落空时走降级分支：账号活跃但没有绑定成员，于是返回一个 `tenantId:''`、`memberships:[]`、**`csrf:''`** 的主体；preHandler 因此只能写成「未绑定成员就跳过校验」，否则个人空间的每个写接口都会 403。可是 `auth/sessions.ts` 的 `startSession` 从一开始就给每条会话写 `sessions.csrf_token`（`001_initial.sql` 里这列是 `NOT NULL`），注册与登录响应也一直在把它发给客户端，三端传输层非 GET 一律带 `x-csrf-token`。所以那条豁免比较的从来不是「有令牌 vs 没令牌」，而是「客户端手里的真令牌 vs 服务端读出来的空串」——把它读回来就够了。
+- **改四处**。降级分支的 SQL 换成 `FROM sessions s JOIN accounts a ON a.id=s.account_id` 并取回 `s.csrf_token`（顺带去掉了 `WHERE id=(SELECT account_id ...)` 那层标量子查询的隐含假设）；`csrf: account.csrf_token`；preHandler 去掉跳过条件并把三行判断收成一行；`liveSession` 从 `Actor` 类型、两处构造与 `orgFromRequest` 的 `Object.assign` 里删除——豁免没了之后它只写不读，留着就是下一次有人照着它写出第二个后门的那份「第二实现」，`orgs.ts` 那处随之收成一行 `a.role = ...`。
+- **代价逐处核对过**。全仓库再无 `liveSession` 读者，`publicActor` 也不下发它；三端所有写请求都走带令牌的传输层（`admin/src`、`learner/src`、`frontend/src`、`packages/*` 里唯一的裸 `fetch` 是匿名的 `/api/client-error`）；个人账号被审核通过或接受邀请之后成员关系成立，主分支回读的是**同一枚**令牌，不会出现「进组那一刻令牌突然变了」。反向还修好一件旧事：客户端 `CSRF_REFUSED` 的恢复路径要求 `me.csrf` 非空，空串时代它做不到「刷新令牌重试」，只能把用户踢下线。
+- **护栏与变异检查**。`backend/tests/auth-lifecycle.test.ts` 新增一条：注册 → `/api/auth/me` 必须回读同一枚令牌 → 缺令牌 403 → 错令牌 403 → 带对 200 → 重复申请 409（撞业务约束而不是鉴权）。为确认它不是空跑，把 `csrf` 改回空串并恢复豁免重跑一次：145 项里**只有这一条**变红，其余 144 项照绿——既说明没有别处依赖旧行为，也说明新用例真的咬得住。
+- **本轮基线**：`pnpm verify` 全链退出码 0，313 例全绿（后端 144→145）；`file-size:check` 通过：`backend/src/auth.ts` 实测从登记的 19,078 B 降到 19,009 B，并按脚本的口径 `--write` 把登记值同步收紧（棘轮只许变短，收紧要跟在一次真的变短之后），口径总字节 560,960 → 560,816；`any-budget:check` 仍 1 处；`format:check` 通过（`orgs.ts` 按 `.prettierrc.json` 把 `if (own)` 收成一行的代价）。`pnpm test:e2e` 按约定未运行；本批未推送、未开 PR。
+
 ## 2026-11-06（第十二批）— P3+ 4.1 达成：`IMPLEMENTATION_STATUS.md` 19.2 KB → 7.8 KB，删掉的每一句都能查出落在哪
 
 - **这条为什么一直不达成，要先说清**。4.1 从 P3+ 立项起就写着「压缩为当前状态 + 未完成边界，目标 ≤ 8 KB」，但每做一批都同时往这份文件里加两样东西：一条「未完成边界」和一段「本轮格式检查/体积明细」——它既是状态表又是变更日志，所以只会变胖。实测 `origin/main` 那份 42,296 B（计划里写的「41.6 KB」就是它）、上一批基线 19,650 B、本轮 **7,994 B（-59.3%）**，`≤ 8 KB` 第一次是真的。

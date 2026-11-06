@@ -266,3 +266,44 @@ test('会话管理：列出全部设备、踢出其他会话、踢出后立即 4
   const c = await login(config.adminEmail, RESET);
   assert.equal((await request(c.client, 'DELETE', '/api/auth/sessions/deadbeef')).statusCode, 404);
 });
+
+// 风险第 7 条闭合：个人账号也要过 CSRF 这道。原先 authenticate() 的降级分支把令牌读成空串，
+// preHandler 只能按「会话未绑定成员」跳过校验，缺令牌的跨站表单就能以受害者身份提交组织申请。
+test('个人账号的写请求同样要带会话 CSRF 令牌，缺令牌与错令牌都拒绝', async () => {
+  const registered = await app.inject({
+    method: 'POST',
+    url: '/api/accounts/register',
+    payload: { name: '无证账号', email: 'csrf-personal@test.local', password: SECOND },
+    remoteAddress: `127.0.4.${++ip % 250}`,
+  });
+  assert.equal(registered.statusCode, 200, registered.body);
+  const cookie = String(registered.headers['set-cookie']).split(';')[0];
+  const csrf = registered.json().csrf as string;
+  // 令牌来自会话本身：注册响应、/auth/me 与后端比对的是同一枚，客户端那条 CSRF_REFUSED 恢复路径才拿得到它。
+  assert.ok(csrf.length >= 32, '注册就要返回真实令牌');
+  const me = await app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie } });
+  assert.equal(me.statusCode, 200, me.body);
+  assert.equal(me.json().csrf, csrf, '/auth/me 要回读同一枚令牌，而不是每次现造');
+  assert.equal(me.json().user.tenantId, '', '仍然是未绑定组织的个人账号');
+
+  const application = {
+    name: 'CSRF 验证文化有限公司',
+    industry: '文化传播',
+    description: '虚构测试企业',
+    reason: '验收',
+  };
+  const post = (headers: Record<string, string>) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/org-applications',
+      payload: application,
+      headers: { cookie, ...headers },
+      remoteAddress: `127.0.5.${++ip % 250}`,
+    });
+  assert.equal((await post({})).statusCode, 403, '不带令牌必须拒绝');
+  assert.equal((await post({ 'x-csrf-token': 'f'.repeat(48) })).statusCode, 403, '错令牌必须拒绝');
+  const ok = await post({ 'x-csrf-token': csrf });
+  assert.equal(ok.statusCode, 200, ok.body);
+  // 通过一次校验不等于把校验关掉：第二次仍按同一枚令牌判定，只是这次撞上「已有待审申请」的业务约束。
+  assert.equal((await post({ 'x-csrf-token': csrf })).statusCode, 409);
+});

@@ -36,7 +36,7 @@
 
 ## 验证基线
 
-- `pnpm verify` 全链退出码 0（11-06）：lint、格式、`any-budget`、`file-size`、`design-tokens`、`openmaic`、`typecheck:e2e`、构建，测试 312 例全绿（后端 144、管理端 19、PC 学员端 11、共享课堂 51、H5 36、管理端 UI 25、学员端 UI 26）；`pnpm lint` 已覆盖 `e2e/`。
+- `pnpm verify` 全链退出码 0（11-06）：lint、格式、`any-budget`、`file-size`、`design-tokens`、`openmaic`、`typecheck:e2e`、构建，测试 313 例全绿（后端 145、管理端 19、PC 学员端 11、共享课堂 51、H5 36、管理端 UI 25、学员端 UI 26）；`pnpm lint` 已覆盖 `e2e/`。
 - 构建产物：`admin/dist` 99 文件 / 6.01 MB（JS 4.64 MB、CSS 93.4 KB）、`learner/dist` 103 / 6.02 MB（JS 4.00 MB、CSS 123.5 KB）、`frontend/dist` 109 / 6.19 MB（JS 4.00 MB、CSS 119.9 KB）。「死资源 0」是 10-26 那轮的口径，至今未复测。
 - `pnpm test:e2e` 的 5 个场景本轮按约定未运行，口令只从 `E2E_ADMIN_PASSWORD`／`E2E_LEARNER_PASSWORD` 读取、仓库内不留；`test:integration` 与部署机 PostgreSQL/k6 实跑不计入本地基线。逐轮增减明细见 `CHANGELOG.md` 各批「基线」。
 - 本分支改动全部留在本地，未推送、未开 PR，等复核。凭据轮换（`admin@ola.local` 口令、`backend/data` 两份残留口令文件、曾明文出现的 DeepSeek key）仍是使用方动作，见风险第 11 条。

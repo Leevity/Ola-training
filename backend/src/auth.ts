@@ -43,8 +43,6 @@ export type Actor = {
   mfaRequired: boolean;
   /** 账号所属的全部组织；组织级接口按它判定，而不是只看当前会话的租户。 */
   memberships: Membership[];
-  /** 会话是否绑定了有效成员；个人账号（未加入任何组织）为 false，不能走租户级与学员级接口。 */
-  liveSession: boolean;
   /** 会话所属租户（即使尚未建立成员关系），用于过渡期只读接口的兼容判断。 */
   sessionTenantId: string;
 };
@@ -69,9 +67,10 @@ export async function authenticate(req: FastifyRequest, db: Database): Promise<A
   const r = rows[0];
   if (!r) {
     // 新注册的个人账号还没有任何成员关系，会话仍落在默认租户上；这类账号只能使用个人空间。
+    // 降级分支也要读回 csrf_token：startSession 给每条会话都写了它（列 NOT NULL），令牌从来不缺，缺的是把它取出来。
     const account = (
       await db.query(
-        'SELECT id,email,platform_admin,must_change_password FROM accounts WHERE id=(SELECT account_id FROM sessions WHERE token_hash=$1 AND expires_at>now()) AND active=TRUE',
+        'SELECT a.id,a.email,a.platform_admin,a.must_change_password,s.csrf_token FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now() AND a.active=TRUE',
         [sessionHash],
       )
     ).rows[0];
@@ -85,12 +84,11 @@ export async function authenticate(req: FastifyRequest, db: Database): Promise<A
         name: account.email.split('@')[0],
         role: '学员',
         department: '',
-        csrf: '',
+        csrf: account.csrf_token,
         sessionHash,
         mustChangePassword: account.must_change_password === true,
         mfaRequired: false,
         memberships: [],
-        liveSession: false,
         sessionTenantId: '',
       };
     throw new HttpError(401, 'UNAUTHENTICATED', '登录已失效，请重新登录');
@@ -126,7 +124,6 @@ export async function authenticate(req: FastifyRequest, db: Database): Promise<A
     mustChangePassword: r.must_change_password === true,
     mfaRequired: security.requireMfa === true && r.mfa_enrolled !== true && accountAgeDays > graceDays,
     memberships,
-    liveSession: true,
     sessionTenantId: r.tenant_id,
   };
 }
@@ -241,13 +238,8 @@ export async function registerAuth(app: FastifyInstance, db: Database, config: C
         })
     )
       throw new HttpError(403, 'SESSION_CHANGED', '登录身份或企业已变化，请重新进入学习空间');
-    // 个人账号没有绑定成员，没有可用于 CSRF 的会话令牌；它们只能访问个人空间的少数接口（见 accounts.ts）。
-    if (
-      req.actor.liveSession !== false &&
-      req.method !== 'GET' &&
-      req.method !== 'HEAD' &&
-      req.headers['x-csrf-token'] !== req.actor.csrf
-    )
+    // 个人账号同样要过这道：它的会话也是 startSession 建的，令牌一直落在 sessions 表里，只是早先降级分支读成空串。
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers['x-csrf-token'] !== req.actor.csrf)
       throw new HttpError(403, 'CSRF_REFUSED', '安全校验失败，请刷新页面');
     if (req.actor.mustChangePassword && !allowedWhilePasswordChangeRequired(path))
       throw new HttpError(403, 'PASSWORD_CHANGE_REQUIRED', '首次登录请先设置新密码');
@@ -320,7 +312,7 @@ export async function registerAuth(app: FastifyInstance, db: Database, config: C
     const tenantId = id.parse(bodyValue(req.body, 'tenantId'));
     // 与 /auth/me 的组织列表用同一份成员关系；原先这里另写了一条 org_members UNION members 的查询，
     // 既不看组织状态，也和列表各说各话。
-    // 判定只看成员关系，不再按会话快照（liveSession）拒绝：申请刚通过、账号还停在停放租户时，
+    // 判定只看成员关系，不看「会话建立时有没有绑定成员」：申请刚通过、账号还停在停放租户时，
     // 成员关系已经成立，早先的写法会让列表里有、切换却回 403，用户除了退出重登没有别的路。
     const allowed = await membershipsOf(db, req.actor!.accountId);
     if (!allowed.some((m) => m.orgId === tenantId))

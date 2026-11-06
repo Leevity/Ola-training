@@ -3,7 +3,7 @@
   "scope": "backend/src",
   "limit": 15360,
   "files": 8,
-  "total": 560960,
+  "total": 560816,
   "rows": [
     {
       "file": "backend/src/auth/lifecycle.ts",
@@ -14,12 +14,12 @@
       "bytes": 21615
     },
     {
-      "file": "backend/src/auth.ts",
-      "bytes": 19078
-    },
-    {
       "file": "backend/src/generation/index.ts",
       "bytes": 19010
+    },
+    {
+      "file": "backend/src/auth.ts",
+      "bytes": 19009
     },
     {
       "file": "backend/src/org.ts",
