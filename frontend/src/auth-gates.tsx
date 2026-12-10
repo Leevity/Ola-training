@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { useAuthSubmit, useCopy, useLoadInfo } from '@ola/classroom-ui/auth-form';
+import { TotpQrCode, useAuthSubmit, useCopy, useLoadInfo } from '@ola/classroom-ui/auth-form';
 import {
   AUTH_COPY as COPY,
   busyLabel,
   currentPasswordField,
   emailField,
+  extractInviteToken,
   newPasswordField,
   oneTimeCodeField,
   validateNewPassword,
@@ -248,6 +249,7 @@ export function MobileMfaBind({ onDone }: { onDone: () => void }) {
       )}
       {secret && !codes.length && (
         <form className="mobile-form" onSubmit={confirm.submit}>
+          {otpauth && <TotpQrCode value={otpauth} />}
           <p className="notice" style={{ wordBreak: 'break-all', fontFamily: 'monospace' }}>
             {secret}
           </p>
@@ -290,18 +292,114 @@ export function MobileMfaBind({ onDone }: { onDone: () => void }) {
 
 /**
  * 没有可用组织时的落地页：个人账号还没入组，或所属组织已被停用/解散。
- * 收口前这里是一个空的「当前企业」下拉框，用户只能看到学习数据出不来。
+ * 未入组时支持直接在移动端搜索组织申请加入或粘贴邀请链接立即进入。
  */
 export function MobileNoOrganization({
   user,
   onSignOut,
+  onJoined,
 }: {
   user: { tenantId?: string };
   onSignOut: () => void;
+  onJoined?: () => void;
 }) {
   const copy = orgAccessCopy(user);
+  const [query, setQuery] = useState('');
+  const [orgs, setOrgs] = useState<api.PublicOrg[] | null>(null);
+  const [inviteRaw, setInviteRaw] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+  const searchForm = useAuthSubmit({
+    validate: () => (query.trim() ? '' : '请输入组织编号或名称'),
+    run: async () => {
+      setStatusMsg('');
+      setOrgs((await api.searchOrganizations(query.trim())).items);
+    },
+  });
+  const inviteForm = useAuthSubmit({
+    validate: () => (extractInviteToken(inviteRaw) ? '' : '请粘贴有效的组织邀请链接或令牌'),
+    run: async () => {
+      const token = extractInviteToken(inviteRaw)!;
+      const result = await api.acceptOrgInvitation(token);
+      await api.switchTenant(result.orgId);
+    },
+    onDone: onJoined,
+  });
+  const [applyingId, setApplyingId] = useState('');
+  const [applyError, setApplyError] = useState('');
+  const applyToOrg = async (orgId: string, orgName: string) => {
+    if (applyingId) return;
+    setApplyingId(orgId);
+    setApplyError('');
+    try {
+      await api.submitJoinRequest(orgId, '申请加入学习空间');
+      setStatusMsg(`已向「${orgName}」提交加入申请，管理员通过后刷新即可进入。`);
+    } catch (e) {
+      setApplyError(e instanceof Error ? e.message : '提交申请失败');
+    } finally {
+      setApplyingId('');
+    }
+  };
+  const error = searchForm.error || inviteForm.error || applyError;
   return (
     <Shell title={copy.title} description={copy.hint}>
+      {!user.tenantId && (
+        <div className="mobile-form" style={{ marginBottom: 14 }}>
+          <form onSubmit={searchForm.submit}>
+            <label>
+              搜索组织（编号或名称）
+              <input
+                aria-label="搜索组织"
+                placeholder="例如 OLA-0001"
+                maxLength={100}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+            <button type="submit" className="text-action" disabled={searchForm.busy}>
+              {searchForm.busy ? busyLabel('搜索') : '搜索组织'}
+            </button>
+          </form>
+          {orgs !== null &&
+            (orgs.length ? (
+              orgs.map((org) => (
+                <div key={org.id} className="notice">
+                  <strong>{org.name}</strong>（{org.code}）
+                  <button
+                    type="button"
+                    className="text-action"
+                    disabled={Boolean(applyingId)}
+                    onClick={() => void applyToOrg(org.id, org.name)}
+                  >
+                    {applyingId === org.id ? '提交中…' : '申请加入'}
+                  </button>
+                </div>
+              ))
+            ) : (
+              <p className="notice">未找到匹配的组织，请核对组织编号后重试。</p>
+            ))}
+          <form onSubmit={inviteForm.submit}>
+            <label>
+              粘贴邀请链接加入
+              <input
+                aria-label="邀请链接"
+                placeholder="粘贴 #/invite?token=... 链接"
+                maxLength={500}
+                value={inviteRaw}
+                onChange={(e) => setInviteRaw(e.target.value)}
+              />
+            </label>
+            <button type="submit" className="text-action" disabled={inviteForm.busy}>
+              {inviteForm.busy ? busyLabel('加入') : '接受邀请并进入'}
+            </button>
+          </form>
+        </div>
+      )}
+      {statusMsg && (
+        <p role="status" className="notice">
+          {statusMsg}
+        </p>
+      )}
+      {error && <ErrorNote message={error} />}
       <button className="primary-button" onClick={onSignOut}>
         {copy.action}
       </button>

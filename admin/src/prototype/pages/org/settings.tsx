@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Plus,
   Search,
-  ShieldCheck,
   UserCog,
   UserPlus,
   X,
@@ -22,6 +21,9 @@ import type {
   OrgRoleInfo,
 } from '../../../portal-api';
 import { Empty, Modal, PageTitle, displayDate } from '../../../ui';
+import { AIProviderPanel } from '../../../ai-provider-panel';
+import { VoiceSettingsPanel } from '../../../voice-settings-panel';
+import { SecurityPanel } from '../../../security-panel';
 import { go, orgHref } from '../../../routes';
 import { roleLabels } from '../../store';
 import { useNotify } from '../../shell';
@@ -683,109 +685,36 @@ function OrgJoinRequests({
   );
 }
 
-/** 模型与语音沿用租户级设置接口：组织与租户过渡期同 id。 */
+/** 模型与语音直接挂载组织级可编辑配置面板，无需跳回旧版工作台。 */
 function OrgAISettings({ orgId }: { orgId: string }) {
-  const notify = useNotify();
-  const [state, setState] = useState<{ ai: api.AIProviderSettings | null; voice: api.VoiceProvider | null }>({
-    ai: null,
-    voice: null,
-  });
-  useEffect(() => {
-    void api
-      .aiProvider()
-      .then((ai) => setState((s) => ({ ...s, ai })))
-      .catch((e: Error) => notify(e.message, true));
-    void api
-      .voiceProvider()
-      .then((voice) => setState((s) => ({ ...s, voice })))
-      .catch((e: Error) => notify(e.message, true));
-  }, [notify]);
   return (
     <>
       <PageTitle
         eyebrow="组织管理端 / 系统设置"
         title="模型与语音"
-        description={`AI 制课与训练评分使用组织级模型服务；当前组织 ${orgId} 与租户设置共用一份配置。`}
-      >
-        <a className="button" href="#settings">
-          去工作台配置
-        </a>
-      </PageTitle>
-      <div className="stats-row scoped-stats">
-        <div className="stat">
-          <div>
-            <span>文本模型</span>
-            <ShieldCheck size={20} />
-          </div>
-          <strong>{state.ai === null ? '…' : state.ai.configured ? '已配置' : '未配置'}</strong>
-          <p>{state.ai?.model || '配置后才能使用 AI 生成'}</p>
-        </div>
-        <div className="stat">
-          <div>
-            <span>语音服务</span>
-            <ShieldCheck size={20} />
-          </div>
-          <strong>
-            {state.voice === null
-              ? '…'
-              : state.voice.platformAvailable || state.voice.tts.hasKey
-                ? '可用'
-                : '未配置'}
-          </strong>
-          <p>{state.voice?.tts.model || '训练评分需要语音服务'}</p>
-        </div>
-      </div>
-      <div className="notice">模型密钥不出服务端，只显示「是否已配置」；修改入口在旧版工作台的设置里。</div>
+        description={`维护组织 ${orgId} 的文本大模型、语音合成与识别服务、评分权重与本月用量。`}
+      />
+      <section className="surface">
+        <AIProviderPanel />
+      </section>
+      <section className="surface" style={{ marginTop: 20 }}>
+        <VoiceSettingsPanel />
+      </section>
     </>
   );
 }
 
 function OrgSecuritySettings({ org }: { org: OrgProfile }) {
-  const notify = useNotify();
-  const [settings, setSettings] = useState<api.SecuritySettings | null>(null);
-  useEffect(() => {
-    void api
-      .securitySettings()
-      .then(setSettings)
-      .catch((e: Error) => notify(e.message, true));
-  }, [notify]);
   return (
     <>
       <PageTitle
         eyebrow="组织管理端 / 系统设置"
         title="安全策略"
-        description="二次验证与密码策略按组织生效；策略变更会影响下一次登录。"
+        description={`管理组织 ${org.shortName} 的二次验证策略、个人验证器绑定、登录设备与单点登录。`}
       />
-      <section className="surface data-surface">
-        {settings ? (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>策略</th>
-                  <th>当前值</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>要求二次验证</td>
-                  <td>{settings.requireMfa ? '已开启' : '未开启'}</td>
-                </tr>
-                <tr>
-                  <td>新账号开启宽限期</td>
-                  <td>{settings.mfaGraceDays} 天</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <Empty title="正在加载安全策略…" hint="安全策略来自组织设置。" />
-        )}
+      <section className="surface">
+        <SecurityPanel />
       </section>
-      <div className="notice">
-        <ShieldCheck size={16} /> 组织 {org.shortName}{' '}
-        的安全策略修改入口在旧版工作台的设置页，修改后立即生效。
-      </div>
     </>
   );
 }

@@ -167,7 +167,15 @@ export const platformUsage = () =>
     }[];
   }>('/platform/usage');
 /** 个人空间在自己确认登录态后，直接把身份交给传输层（跳过 /auth/me 的一次额外请求）。 */
-export const adoptSession = (user: Identity, csrf: string) => transport.setSession(user, csrf);
+export const adoptSession = (user: Identity, csrf: string) => {
+  transport.setSession(user, csrf);
+  if (user.tenantId) tenantId = user.tenantId;
+};
+/** 组织管理端进入具体组织时绑定当前租户作用域与修订号，供模型、语音、制课、阅卷等接口共用。 */
+export const setActiveTenant = (id: string, nextRevision?: number) => {
+  tenantId = id;
+  if (nextRevision !== undefined) revision = nextRevision;
+};
 export async function meSession() {
   const result = await request<{
     user: Identity;
@@ -357,6 +365,98 @@ export const saveAIProvider = async (input: { baseUrl: string; model: string; ap
 };
 export const testAIProvider = () =>
   request<{ connected: boolean; model: string; latencyMs: number }>(`${base()}/ai/provider/test`, 'POST', {});
+
+export type ModelScene = 'authoring' | 'question_gen' | 'training_chat' | 'evaluation' | 'assistant_rag';
+export type AIChannel = {
+  id: string;
+  name: string;
+  baseUrl: string;
+  model: string;
+  isDefault: boolean;
+  enabled: boolean;
+  hasKey: boolean;
+  updatedAt: string;
+};
+export type AIRouterState = {
+  platformAvailable: boolean;
+  platformModel: string | null;
+  channels: AIChannel[];
+  routes: Record<ModelScene, { channelId: string | null; enabled: boolean }>;
+};
+export const aiRouter = () => request<AIRouterState>(`${base()}/ai/router`);
+export const saveAIChannel = (
+  input: {
+    id?: string;
+    name: string;
+    baseUrl: string;
+    model: string;
+    apiKey?: string;
+    isDefault?: boolean;
+    enabled?: boolean;
+  },
+  create: boolean,
+) =>
+  request<{ id?: string; saved: boolean }>(
+    `${base()}/ai/channels${create ? '' : '/' + encodeURIComponent(input.id || '')}`,
+    create ? 'POST' : 'PUT',
+    input,
+  );
+export const deleteAIChannel = (id: string) =>
+  request<{ deleted: boolean }>(`${base()}/ai/channels/${encodeURIComponent(id)}`, 'DELETE', {});
+export const testAIChannel = (id: string) =>
+  request<{ connected: boolean; model: string; latencyMs: number }>(
+    `${base()}/ai/channels/${encodeURIComponent(id)}/test`,
+    'POST',
+    {},
+  );
+export const saveAIRoutes = (routes: { scene: ModelScene; channelId: string | null; enabled: boolean }[]) =>
+  request<{ saved: boolean }>(`${base()}/ai/routes`, 'PUT', { routes });
+
+export const batchSaveQuestions = async (courseId: string, questions: ExamQuestion[]) => {
+  const result = await request<{ saved: number; items: ExamQuestion[] }>(
+    `${base()}/courses/${encodeURIComponent(courseId)}/questions/batch`,
+    'POST',
+    { questions },
+    { 'if-match': String(revision) },
+  );
+  await bootstrap().catch(() => undefined);
+  return result;
+};
+export const generateQuestions = (
+  courseId: string,
+  input: {
+    knowledgeIds: string[];
+    singleCount: number;
+    multipleCount: number;
+    booleanCount: number;
+    textCount: number;
+    requirement?: string;
+  },
+) =>
+  request<{ model: string; items: ExamQuestion[] }>(
+    `${base()}/courses/${encodeURIComponent(courseId)}/questions/generate`,
+    'POST',
+    input,
+  );
+
+export type AssistExamSuggestion = {
+  resource: 'exam-attempts';
+  model: string;
+  grades: Record<string, { score: number; comment: string }>;
+  summary: string;
+};
+export type AssistTrainingSuggestion = {
+  resource: 'training';
+  model: string;
+  score: number;
+  passed: boolean;
+  feedback: string;
+};
+export const assistReview = (resource: ReviewResource, recordId: string) =>
+  request<AssistExamSuggestion | AssistTrainingSuggestion>(`${base()}/ai/assist-review`, 'POST', {
+    resource,
+    recordId,
+  });
 export const generationJobs = () => request<{ items: any[] }>(`${base()}/integrations/openmaic/jobs`);
 export const startGeneration = (courseId: string, requirement: string, key: string) =>
   request<{ id: string; state: string }>(

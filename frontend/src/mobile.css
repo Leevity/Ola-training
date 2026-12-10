@@ -99,7 +99,7 @@ p {
   justify-content: center;
   white-space: nowrap;
   padding: 4px 7px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--divider);
   color: #728197;
   font-size: 12px;
@@ -110,11 +110,11 @@ p {
   color: var(--brand);
 }
 .status.success {
-  background: #e8f7f0;
+  background: var(--success-soft);
   color: var(--success);
 }
 .status.warning {
-  background: #fff5e7;
+  background: var(--warning-soft);
   color: var(--warning);
 }
 .primary-button {
@@ -219,7 +219,7 @@ p {
   font-weight: 700;
 }
 .bottom-nav button:active {
-  background: #f1f6ff;
+  background: var(--brand-tint);
   border-radius: 9px;
 }
 .fixed-action {
@@ -297,7 +297,7 @@ p {
   margin-top: 15px;
   padding: 8px 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--brand-soft);
   color: var(--brand);
   font-size: 13px;
@@ -307,7 +307,7 @@ p {
   align-items: center;
   justify-content: space-between;
   padding: 18px 17px 12px;
-  background: #f1f6ff;
+  background: var(--brand-tint);
 }
 .brand {
   display: flex;
@@ -319,7 +319,7 @@ p {
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 10px 10px 10px 2px;
+  border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 2px;
   background: var(--brand);
   color: var(--inverse);
   font-size: 20px;
@@ -371,7 +371,7 @@ p {
   overflow: hidden;
   padding: 0;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: #d6e9ff;
   text-align: left;
 }
@@ -455,7 +455,7 @@ p {
   color: var(--brand);
 }
 .todo-icon.green {
-  background: #e8f7f0;
+  background: var(--success-soft);
   color: #05956c;
 }
 .todo-main {
@@ -541,7 +541,7 @@ p {
 .resume-copy > .eyebrow {
   align-self: flex-start;
   padding: 5px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: #fff9;
 }
 .resume-copy strong {
@@ -580,7 +580,7 @@ p {
   align-items: center;
   gap: 2px;
   padding: 9px 13px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--brand);
   color: var(--inverse);
   font-size: 13px;
@@ -668,7 +668,7 @@ p {
   position: relative;
   height: 113px;
   padding: 20px 16px;
-  background: linear-gradient(116deg, #eff6ff, #e2efff);
+  background: linear-gradient(116deg, var(--brand-tint), #e2efff);
   overflow: hidden;
 }
 .center-hero h1,
@@ -702,7 +702,7 @@ p {
 }
 .main-tabs button {
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--note);
   font-size: 17px;
@@ -752,7 +752,7 @@ p {
   gap: 4px;
   min-width: 82px;
   padding: 0 8px;
-  border: 1px solid #e1e8f1;
+  border: 1px solid var(--line-strong);
   border-radius: 9px;
   background: var(--surface);
   color: #50647f;
@@ -775,7 +775,7 @@ p {
   min-height: 32px;
   padding: 0 9px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: #5d708a;
   font-size: 12px;
@@ -806,8 +806,8 @@ p {
   flex: none;
   min-height: 27px;
   padding: 0 9px;
-  border: 1px solid #e0e7f0;
-  border-radius: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--note);
   font-size: 12px;
@@ -881,7 +881,7 @@ p {
   display: flex;
   align-items: center;
   padding: 8px 11px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--brand);
   color: var(--inverse);
   font-size: 12px;
@@ -904,8 +904,8 @@ p {
 .status-switch button {
   min-height: 30px;
   padding: 0 8px;
-  border: 1px solid #e1e8f1;
-  border-radius: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xl);
   background: var(--surface);
   color: #61738d;
   font-size: 12px;
@@ -962,7 +962,7 @@ p {
 .task-page .search-line {
   height: 40px;
   border-radius: 23px;
-  background: #f0f4f9;
+  background: var(--surface-soft);
 }
 .task-list-controls {
   display: flex;
@@ -1005,8 +1005,8 @@ p {
   gap: 5px;
   min-width: 91px;
   height: 30px;
-  border: 1px solid #e1e7ef;
-  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: #51647c;
   font-size: 12px;
@@ -1179,7 +1179,7 @@ p {
   padding: 5px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: #f8fafc;
+  background: var(--surface-subtle);
   text-align: left;
 }
 .stage-tabs button.selected {
@@ -1393,4 +1393,57 @@ p {
 .stage-tabs em,
 .task-detail-copy p {
   color: var(--muted);
+}
+
+/* ==========================================================================
+   Mobile H5 Design System 2.0 — 现代轻盈移动端质感（方案 A）
+   ========================================================================== */
+@media (min-width: 480px) {
+  .app-shell {
+    margin: 18px auto;
+    min-height: calc(100dvh - 36px);
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+  }
+}
+.topbar {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.bottom-nav {
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 -2px 14px rgba(15, 23, 42, 0.05);
+}
+.primary-button {
+  background: var(--brand-gradient);
+  box-shadow: var(--shadow-brand);
+  transition:
+    background 0.16s var(--ease-out),
+    transform 0.12s var(--ease-out),
+    box-shadow 0.16s var(--ease-out);
+}
+.primary-button:active:not(:disabled) {
+  background: var(--brand-gradient-hover);
+  transform: scale(0.985);
+}
+.status {
+  border-radius: 2em;
+  padding: 3px 10px;
+}
+.course-card,
+.task-card,
+.banner-card {
+  box-shadow: var(--shadow-xs);
+  transition:
+    box-shadow 0.18s var(--ease-out),
+    transform 0.16s var(--ease-out);
+}
+.course-card:active,
+.task-card:active {
+  transform: scale(0.99);
 }

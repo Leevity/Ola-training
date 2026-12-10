@@ -11,7 +11,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import * as portal from '../../../portal-api';
-import type { OrgCourseCategory, OrgCourseRow, OrgQuestion } from '../../../portal-api';
+import type { OrgCourseCategory, OrgProfile, OrgQuestion } from '../../../portal-api';
+import { timestamp, uid, type Course, type Database, type Knowledge, type Member } from '../../../domain';
+import { CourseEditor } from '../../../editors';
+import { LocalAuthoringPanel } from '../../../local-authoring-panel';
+import { QuestionBatchAiTools } from '../../../question-bank-panel';
 import { Empty, Modal, PageTitle, displayDate } from '../../../ui';
 import { go, orgHref } from '../../../routes';
 import { useNotify } from '../../shell';
@@ -19,11 +23,34 @@ import { ContentStatusBadge } from '../../labels';
 
 export type CourseView = 'list' | 'categories' | 'questions' | 'classroom' | 'training-modes';
 
-const kindLabels: Record<OrgCourseRow['kind'], string> = { learn: '学习', train: '训练', exam: '考试' };
+const kindLabels: Record<Course['kind'], string> = { learn: '学习', train: '训练', exam: '考试' };
+
+const blankCourse = (tenantId: string): Course => ({
+  id: uid(),
+  tenantId,
+  title: '',
+  summary: '',
+  category: '客户服务',
+  kind: 'learn',
+  status: 'draft',
+  cover: '/assets/course-prompting.webp',
+  duration: 20,
+  lessons: [],
+  knowledgeIds: [],
+  trainingMode: '人机训练',
+  role: '',
+  objective: '',
+  rubric: '',
+  examPass: 80,
+  examMinutes: 30,
+  examAttempts: 3,
+  version: 1,
+  updatedAt: timestamp(),
+});
 
 function useCourses(orgId: string) {
   const notify = useNotify();
-  const [courses, setCourses] = useState<OrgCourseRow[] | null>(null);
+  const [courses, setCourses] = useState<Course[] | null>(null);
   const load = useCallback(async () => {
     try {
       setCourses((await portal.orgCourses(orgId)).items);
@@ -38,50 +65,137 @@ function useCourses(orgId: string) {
 }
 
 export function OrgCourses({
+  org,
   orgId,
   readOnly,
   canManage,
+  isOwner = false,
   view,
 }: {
+  org: OrgProfile;
   orgId: string;
   readOnly: boolean;
   canManage: boolean;
+  isOwner?: boolean;
   view: CourseView;
 }) {
   if (view === 'categories') return <CourseCategories orgId={orgId} />;
   if (view === 'questions') return <QuestionPool orgId={orgId} readOnly={readOnly} />;
-  if (view === 'classroom') return <ClassroomEntry orgId={orgId} canManage={canManage} />;
+  if (view === 'classroom') return <ClassroomEntry orgId={orgId} canManage={canManage} isOwner={isOwner} />;
   if (view === 'training-modes') return <TrainingModes orgId={orgId} courses={null} />;
-  return <CourseList orgId={orgId} readOnly={readOnly} />;
+  return <CourseList org={org} orgId={orgId} readOnly={readOnly} />;
 }
 
-function CourseList({ orgId, readOnly }: { orgId: string; readOnly: boolean }) {
+function CourseList({ org, orgId, readOnly }: { org: OrgProfile; orgId: string; readOnly: boolean }) {
   const notify = useNotify();
   const { courses, load } = useCourses(orgId);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
+  const [editing, setEditing] = useState<Course | null>(null);
+  const [editorRefs, setEditorRefs] = useState<{ knowledge: Knowledge[]; members: Member[] }>({
+    knowledge: [],
+    members: [],
+  });
+  const [seeding, setSeeding] = useState(false);
+
+  const openEditor = async (target: Course) => {
+    try {
+      const [kPage, mPage] = await Promise.all([
+        portal.orgKnowledgeList(orgId, { limit: 200 }),
+        portal.orgMembers(orgId),
+      ]);
+      setEditorRefs({
+        knowledge: kPage.items,
+        members: mPage.items.map((m) => ({
+          id: m.id,
+          tenantId: orgId,
+          name: m.name,
+          employeeNo: m.employeeNo,
+          department: m.department,
+          role: m.role === 'owner' ? '企业管理员' : m.role === 'manager' ? '内容作者' : '学员',
+          active: m.status === 'active',
+          email: m.email ?? undefined,
+        })),
+      });
+      setEditing(target);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '读取课程关联数据失败', true);
+    }
+  };
+
+  const importStarter = async () => {
+    if (seeding) return;
+    setSeeding(true);
+    try {
+      const res = await portal.importOrgStarterPack(orgId);
+      notify(
+        res.imported
+          ? `已导入 ${res.courses} 门示例课程（学/训/考）与 ${res.knowledge} 份标准知识手册`
+          : '示例课程包已存在',
+      );
+      await load();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '导入示例课程包失败', true);
+    } finally {
+      setSeeding(false);
+    }
+  };
+
   const keyword = query.trim().toLowerCase();
   const rows = (courses ?? []).filter(
     (course) =>
       (!keyword || `${course.title}${course.category}`.toLowerCase().includes(keyword)) &&
       (!kind || course.kind === kind),
   );
+  const editorDb: Database = {
+    schemaVersion: 1,
+    tenants: [
+      {
+        id: org.id,
+        name: org.name,
+        shortName: org.shortName,
+        description: org.description,
+        departments: org.departments,
+      },
+    ],
+    courses: courses ?? [],
+    tasks: [],
+    members: editorRefs.members,
+    knowledge: editorRefs.knowledge,
+    audit: [],
+  };
 
   return (
     <>
       <PageTitle
         eyebrow="组织管理端 / 课程管理"
         title="课程库"
-        description="课程按组织隔离，发布后学员端可见；学习课的完整编辑（课时、训练角色、考试题目）在旧版工作台的课程编辑器里维护。"
+        description="按组织维护学习、训练与考试课程；在此直接编辑课时、AI 互动课堂、考试题库并发布冻结版本。"
       >
+        {!readOnly && courses?.length === 0 && (
+          <button type="button" className="button" disabled={seeding} onClick={() => void importStarter()}>
+            <Sparkles size={17} />
+            {seeding ? '正在导入…' : '导入示例课程包'}
+          </button>
+        )}
         <button type="button" className="button" onClick={() => go(orgHref(orgId, 'courses/classroom'))}>
           <Sparkles size={17} />
-          AI 课堂
+          AI 制课
         </button>
         <button type="button" className="button" onClick={() => void load()}>
           <RefreshCw size={17} />
           刷新
         </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => void openEditor(blankCourse(orgId))}
+          >
+            <Plus size={17} />
+            新建课程
+          </button>
+        )}
       </PageTitle>
       <section className="surface data-surface">
         <div className="toolbar">
@@ -134,9 +248,11 @@ function CourseList({ orgId, readOnly }: { orgId: string; readOnly: boolean }) {
                     <td className="muted">{displayDate(course.updatedAt)}</td>
                     <td>
                       <div className="row-actions">
-                        <button type="button" onClick={() => go('#courses')}>
-                          <Pencil size={14} /> 编辑
-                        </button>
+                        {!readOnly && course.status !== 'archived' && (
+                          <button type="button" onClick={() => void openEditor(course)}>
+                            <Pencil size={14} /> 编辑
+                          </button>
+                        )}
                         {!readOnly &&
                           (course.status === 'archived' ? (
                             <button
@@ -176,10 +292,38 @@ function CourseList({ orgId, readOnly }: { orgId: string; readOnly: boolean }) {
         ) : (
           <Empty
             title={courses === null ? '正在加载课程…' : '暂无课程'}
-            hint="在旧版工作台的课程编辑器里新建课程，或在 AI 课堂里从需求生成课程。"
+            hint="点击右上角「新建课程」开始创建，或点击「导入示例课程包」一键生成完整学/训/考样板。"
+            action={!readOnly && courses !== null ? '新建课程' : undefined}
+            onAction={!readOnly ? () => void openEditor(blankCourse(orgId)) : undefined}
           />
         )}
       </section>
+      {editing && !readOnly && (
+        <CourseEditor
+          course={editing}
+          db={editorDb}
+          loadLatest={(id) => portal.orgCourse(orgId, id)}
+          loadQuestions={(id) => portal.orgQuestions(orgId, { courseId: id }).then((r) => r.items)}
+          onClose={() => setEditing(null)}
+          onSave={async (draft, publish) => {
+            const exists = (courses ?? []).some((c) => c.id === draft.id);
+            await portal.saveOrgCourse(
+              orgId,
+              {
+                ...draft,
+                title: draft.title.trim(),
+                summary: draft.summary.trim(),
+                status: publish ? 'published' : 'draft',
+                publish,
+              },
+              !exists,
+            );
+            notify(publish ? '课程已发布' : '课程草稿已保存');
+            await load();
+            return true;
+          }}
+        />
+      )}
       {readOnly && <p className="muted info-line">当前组织不可用，课程仅供查看。</p>}
     </>
   );
@@ -241,13 +385,19 @@ function QuestionPool({ orgId, readOnly }: { orgId: string; readOnly: boolean })
   const [courseId, setCourseId] = useState('');
   const [items, setItems] = useState<OrgQuestion[] | null>(null);
   const [editing, setEditing] = useState<OrgQuestion | null>(null);
+  const [knowledge, setKnowledge] = useState<Knowledge[]>([]);
   const load = useCallback(async () => {
     if (!courseId) {
       setItems([]);
       return;
     }
     try {
-      setItems((await portal.orgQuestions(orgId, { courseId })).items);
+      const [qPage, kPage] = await Promise.all([
+        portal.orgQuestions(orgId, { courseId }),
+        portal.orgKnowledgeList(orgId, { limit: 200 }),
+      ]);
+      setItems(qPage.items);
+      setKnowledge(kPage.items);
     } catch (e) {
       notify(e instanceof Error ? e.message : '加载题库失败', true);
     }
@@ -308,6 +458,20 @@ function QuestionPool({ orgId, readOnly }: { orgId: string; readOnly: boolean })
             </span>
           </div>
         </div>
+        {courseId && !readOnly && (
+          <div style={{ padding: '0 20px' }}>
+            <QuestionBatchAiTools
+              courseId={courseId}
+              knowledge={knowledge}
+              onSaveBatch={(qs) => portal.batchSaveOrgQuestions(orgId, courseId, qs).then(() => undefined)}
+              onGenerate={(input) => portal.generateOrgQuestions(orgId, courseId, input)}
+              onImported={async (msg) => {
+                notify(msg);
+                await load();
+              }}
+            />
+          </div>
+        )}
         {items?.length ? (
           <div className="table-scroll">
             <table>
@@ -519,47 +683,75 @@ function QuestionDialog({
   );
 }
 
-function ClassroomEntry({ orgId, canManage }: { orgId: string; canManage: boolean }) {
+function ClassroomEntry({
+  orgId,
+  canManage,
+  isOwner,
+}: {
+  orgId: string;
+  canManage: boolean;
+  isOwner: boolean;
+}) {
+  const notify = useNotify();
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [knowledge, setKnowledge] = useState<Knowledge[]>([]);
+  const reload = useCallback(async () => {
+    try {
+      const [cPage, kPage] = await Promise.all([
+        portal.orgCourses(orgId),
+        portal.orgKnowledgeList(orgId, { limit: 200 }),
+      ]);
+      setCourses(cPage.items);
+      setKnowledge(kPage.items);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '读取制课数据失败', true);
+    }
+  }, [orgId, notify]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
   return (
     <>
       <PageTitle
         eyebrow="组织管理端 / 课程管理"
         title="AI 课堂"
-        description="从需求与知识文件生成互动课堂：先出大纲供人工确认，再逐场景生成，应用后写入课程的「AI课堂」课时。"
+        description="从知识文件与培训需求直接生成互动课堂：审阅确认大纲 → 逐场景生成课件与随堂题 → 一键写入学习课草稿。"
       >
-        <a className="button primary" href="#courses" aria-disabled={!canManage}>
-          <Sparkles size={17} />
-          去工作台生成
-        </a>
+        {isOwner && (
+          <button type="button" className="button" onClick={() => go(orgHref(orgId, 'settings/ai'))}>
+            配置模型服务
+          </button>
+        )}
+        <button type="button" className="button" onClick={() => go(orgHref(orgId, 'courses/list'))}>
+          <NotebookText size={16} /> 返回课程库
+        </button>
       </PageTitle>
       <section className="surface">
-        <div className="section-heading">
-          <div>
-            <h2>生成流程</h2>
-            <p>大纲确认 → 场景生成 → 预览 → 应用</p>
-          </div>
-        </div>
-        <div className="authoring-model-status">
-          <p>
-            统一的生成任务（`generation_runs`）在下一阶段接入：课程大纲、课堂、任务与运营文案共用一个状态机与幂等键，
-            生成记录会按组织留存。当前阶段仍使用旧版工作台的 AI 制课面板。
-          </p>
-          <button type="button" className="button" onClick={() => go(orgHref(orgId, 'courses/list'))}>
-            <NotebookText size={16} /> 返回课程库
-          </button>
-        </div>
+        {canManage ? (
+          <LocalAuthoringPanel
+            canConfigure={isOwner}
+            courses={courses}
+            knowledge={knowledge}
+            onDataChange={reload}
+            onBusyChange={() => undefined}
+            onDirtyChange={() => undefined}
+          />
+        ) : (
+          <Empty title="当前组织为只读状态" hint="恢复组织状态后可使用 AI 制课能力。" />
+        )}
       </section>
     </>
   );
 }
 
-function TrainingModes({ orgId, courses }: { orgId: string; courses: OrgCourseRow[] | null }) {
+function TrainingModes({ orgId, courses }: { orgId: string; courses: Course[] | null }) {
   const { courses: loaded } = useCourses(orgId);
   const list = courses ?? loaded;
   const counts = new Map<string, number>();
   for (const course of list ?? []) {
     if (course.kind !== 'train') continue;
-    const mode = (course as OrgCourseRow & { trainingMode?: string }).trainingMode || '人机训练';
+    const mode = course.trainingMode || '人机训练';
     counts.set(mode, (counts.get(mode) ?? 0) + 1);
   }
   return (

@@ -1,11 +1,14 @@
 import { randomId } from '../../shared/random-id.ts';
 import { ClassroomLoading } from '@ola/classroom-ui/loading';
-import {returnDestination} from '../../shared/learner-navigation';
-import {registerLeaveGuard,protectUnsaved} from '../../shared/navigation-guard';
+import { MarkdownDocument } from '@ola/classroom-ui/markdown';
+import { returnDestination } from '../../shared/learner-navigation';
+import { registerLeaveGuard, protectUnsaved } from '../../shared/navigation-guard';
 import { useOfflineGuard } from '@ola/classroom-ui/app-boundary';
 import { AudioClip, VoiceMetricsLine, VoiceRecorder, type VoiceClip } from '@ola/classroom-ui/voice';
 import { lazy, Suspense } from 'react';
-const ClassroomLesson=lazy(()=>import('./classroom-lesson').then(module=>({default:module.ClassroomLesson})));
+const ClassroomLesson = lazy(() =>
+  import('./classroom-lesson').then((module) => ({ default: module.ClassroomLesson })),
+);
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -31,29 +34,18 @@ import {
 import * as api from './api';
 import { usePortal, useRemote } from './context';
 import type { Attempt, Course } from './types';
-import { dateTime, percent, safeVideo, secondsLeft, firstIncompleteLesson, examEntry } from '../../shared/learner-domain.ts';
+import {
+  dateTime,
+  percent,
+  safeVideo,
+  secondsLeft,
+  firstIncompleteLesson,
+  examEntry,
+} from '../../shared/learner-domain.ts';
 import { Empty, ErrorState, Loading, Modal, PageTitle, ProgressBar } from './ui';
 
 function DocumentBody({ text }: { text: string }) {
-  return (
-    <div className="document-body">
-      {text.split('\n').map((line, index) =>
-        line.startsWith('### ') ? (
-          <h3 key={index}>{line.slice(4)}</h3>
-        ) : line.startsWith('## ') ? (
-          <h2 key={index}>{line.slice(3)}</h2>
-        ) : line.startsWith('# ') ? (
-          <h2 key={index}>{line.slice(2)}</h2>
-        ) : line.startsWith('- ') ? (
-          <p className="document-bullet" key={index}>
-            {line.slice(2)}
-          </p>
-        ) : (
-          <p key={index}>{line || '\u00a0'}</p>
-        ),
-      )}
-    </div>
-  );
+  return <MarkdownDocument text={text} />;
 }
 export function StudyPage({ id, version }: { id: string; version: number }) {
   const { data, go, refresh, notify } = usePortal();
@@ -62,10 +54,10 @@ export function StudyPage({ id, version }: { id: string; version: number }) {
   const [index, setIndex] = useState(0),
     [busy, setBusy] = useState(false),
     [finished, setFinished] = useState(false);
-  const [classroomReady,setClassroomReady]=useState(false);
-  const [activityComplete,setActivityComplete]=useState(true);
-  const [activityHint,setActivityHint]=useState('');
-  const [outlineExpanded,setOutlineExpanded]=useState(false);
+  const [classroomReady, setClassroomReady] = useState(false);
+  const [activityComplete, setActivityComplete] = useState(true);
+  const [activityHint, setActivityHint] = useState('');
+  const [outlineExpanded, setOutlineExpanded] = useState(false);
   const events = useRef(new Map<string, string>());
   useEffect(() => {
     if (!remote.value) return;
@@ -104,10 +96,10 @@ export function StudyPage({ id, version }: { id: string; version: number }) {
         events.current.set(lesson.id, event);
       }
       await api.complete(c, lesson.id, event);
-      const saved=await refresh();
+      const saved = await refresh();
       notify('课时进度已保存');
-      const missing=firstIncompleteLesson(c,saved);
-      if (missing>=0) {
+      const missing = firstIncompleteLesson(c, saved);
+      if (missing >= 0) {
         setClassroomReady(false);
         setIndex(missing);
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -124,13 +116,24 @@ export function StudyPage({ id, version }: { id: string; version: number }) {
       <PageTitle
         title={c.title}
         description={`${c.category} · 第 ${index + 1} / ${c.lessons.length} 课时`}
-        back={() => go(returnDestination(location.hash,`/course/${id}?v=${v}`))}
+        back={() => go(returnDestination(location.hash, `/course/${id}?v=${v}`))}
       >
         <span className="badge blue">课程学习</span>
       </PageTitle>
       <div className="study-layout">
-        <aside className={`study-directory ${outlineExpanded?'expanded':''}`}>
-          <div className="study-directory-heading"><h3>课程目录</h3><button className="btn study-directory-toggle" aria-expanded={outlineExpanded} aria-controls="course-lesson-navigation" onClick={()=>setOutlineExpanded(value=>!value)}>{outlineExpanded?'收起目录':'展开目录'}<ChevronRight size={16}/></button></div>
+        <aside className={`study-directory ${outlineExpanded ? 'expanded' : ''}`}>
+          <div className="study-directory-heading">
+            <h3>课程目录</h3>
+            <button
+              className="btn study-directory-toggle"
+              aria-expanded={outlineExpanded}
+              aria-controls="course-lesson-navigation"
+              onClick={() => setOutlineExpanded((value) => !value)}
+            >
+              {outlineExpanded ? '收起目录' : '展开目录'}
+              <ChevronRight size={16} />
+            </button>
+          </div>
           <p>
             {c.lessons.filter((l) => done(l.id)).length}/{c.lessons.length} 课时已完成
           </p>
@@ -140,9 +143,12 @@ export function StudyPage({ id, version }: { id: string; version: number }) {
               <button
                 key={l.id}
                 className={index === i ? 'selected' : ''}
-                disabled={busy||(lesson.format==='AI课堂'&&!classroomReady)}
+                disabled={busy || (lesson.format === 'AI课堂' && !classroomReady)}
                 onClick={() => {
-                  if(i===index&&!finished){setOutlineExpanded(false);return;}
+                  if (i === index && !finished) {
+                    setOutlineExpanded(false);
+                    return;
+                  }
                   setClassroomReady(false);
                   setIndex(i);
                   setFinished(false);
@@ -163,7 +169,7 @@ export function StudyPage({ id, version }: { id: string; version: number }) {
             完成每个课时后，进度会保存到你的学习档案。
           </div>
         </aside>
-        <section className={`study-document ${lesson.format==='AI课堂'?'classroom-document':''}`}>
+        <section className={`study-document ${lesson.format === 'AI课堂' ? 'classroom-document' : ''}`}>
           <div className="document-header">
             <span className="eyebrow">LESSON {String(index + 1).padStart(2, '0')}</span>
             <h1>{lesson.title}</h1>
@@ -197,7 +203,20 @@ export function StudyPage({ id, version }: { id: string; version: number }) {
               </div>
             </div>
           ) : lesson.format === 'AI课堂' ? (
-            <Suspense fallback={<ClassroomLoading/>}><ClassroomLesson key={lesson.id} courseId={c.id} version={v} sceneId={lesson.content} scene={c.classroom?.scenes.find((scene:any)=>scene.id===lesson.content)} onReadyChange={setClassroomReady} onCompletionChange={(complete,hint)=>{setActivityComplete(complete);setActivityHint(hint);}}/></Suspense>
+            <Suspense fallback={<ClassroomLoading />}>
+              <ClassroomLesson
+                key={lesson.id}
+                courseId={c.id}
+                version={v}
+                sceneId={lesson.content}
+                scene={c.classroom?.scenes.find((scene: any) => scene.id === lesson.content)}
+                onReadyChange={setClassroomReady}
+                onCompletionChange={(complete, hint) => {
+                  setActivityComplete(complete);
+                  setActivityHint(hint);
+                }}
+              />
+            </Suspense>
           ) : lesson.format === '视频链接' ? (
             <div className="video-content">
               {safeVideo(lesson.content) ? (
@@ -227,7 +246,7 @@ export function StudyPage({ id, version }: { id: string; version: number }) {
           <footer className="study-actions">
             <button
               className="btn"
-              disabled={index === 0 || busy || (lesson.format==='AI课堂'&&!classroomReady)}
+              disabled={index === 0 || busy || (lesson.format === 'AI课堂' && !classroomReady)}
               onClick={() => {
                 setClassroomReady(false);
                 setIndex((i) => i - 1);
@@ -237,10 +256,21 @@ export function StudyPage({ id, version }: { id: string; version: number }) {
               <ArrowLeft size={16} />
               上一课时
             </button>
-            <span>{done(lesson.id) ? '本课时已完成' :lesson.format==='AI课堂'&&!activityComplete?activityHint:'学习结束后，请确认完成本课时'}</span>
+            <span>
+              {done(lesson.id)
+                ? '本课时已完成'
+                : lesson.format === 'AI课堂' && !activityComplete
+                  ? activityHint
+                  : '学习结束后，请确认完成本课时'}
+            </span>
             <button
               className="btn primary"
-              disabled={busy || finished || (lesson.format==='AI课堂'&&(!classroomReady||!activityComplete)) || (lesson.format === '视频链接' && !safeVideo(lesson.content))}
+              disabled={
+                busy ||
+                finished ||
+                (lesson.format === 'AI课堂' && (!classroomReady || !activityComplete)) ||
+                (lesson.format === '视频链接' && !safeVideo(lesson.content))
+              }
               onClick={() => void complete()}
             >
               {busy ? <Loader2 className="spin" size={16} /> : <Check size={16} />}{' '}
@@ -267,13 +297,13 @@ export function ExamPage({ id }: { id: string }) {
     [answers, setAnswers] = useState<Attempt['answers']>({}),
     [saveStatus, setSaveStatus] = useState('答案已同步'),
     [saveError, setSaveError] = useState(''),
-    [submitError,setSubmitError]=useState(''),
+    [submitError, setSubmitError] = useState(''),
     [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
     [now, setNow] = useState(Date.now());
   // 考试作答必须联网落库：离线时禁用交卷，恢复后先重试保存再提交。
   const offlineReason = useOfflineGuard()();
-  const writer=useRef<api.ExamAnswerWriter|null>(null);
+  const writer = useRef<api.ExamAnswerWriter | null>(null);
   const answersRef = useRef<Attempt['answers']>({});
   const revision = useRef(0),
     savedRevision = useRef(0),
@@ -287,10 +317,16 @@ export function ExamPage({ id }: { id: string }) {
   const load = async () => {
     setError('');
     try {
-      await queue.current.catch(()=>{});
+      await queue.current.catch(() => {});
       const a = await api.attempt(id);
-      writer.current=new api.ExamAnswerWriter(a.answersRevision,(value,rev)=>api.saveAnswers(id,value,rev));
-      revision.current=0;savedRevision.current=0;setSaveError('');setSubmitError('');setSaveStatus('答案已同步');
+      writer.current = new api.ExamAnswerWriter(a.answersRevision, (value, rev) =>
+        api.saveAnswers(id, value, rev),
+      );
+      revision.current = 0;
+      savedRevision.current = 0;
+      setSaveError('');
+      setSubmitError('');
+      setSaveStatus('答案已同步');
       setAttempt(a);
       answersRef.current = a.answers;
       setAnswers(a.answers);
@@ -303,8 +339,10 @@ export function ExamPage({ id }: { id: string }) {
   useEffect(() => {
     void load();
   }, [id]);
-  const summary=data.attempts.find(a=>a.id===id);
-  useEffect(()=>{if(summary?.status==='graded'&&attempt?.status==='pending_review')void load();},[summary?.status,summary?.score,attempt?.status]);
+  const summary = data.attempts.find((a) => a.id === id);
+  useEffect(() => {
+    if (summary?.status === 'graded' && attempt?.status === 'pending_review') void load();
+  }, [summary?.status, summary?.score, attempt?.status]);
   const save = async () => {
     if (!activeRef.current || savedRevision.current >= revision.current) return;
     const snapshot = structuredClone(answersRef.current),
@@ -324,7 +362,7 @@ export function ExamPage({ id }: { id: string }) {
       await work;
     } catch (e) {
       setSaveError((e as Error).message);
-      setSaveStatus(writer.current?.locked?'保存冲突，请加载服务端答卷':'保存失败，请重试');
+      setSaveStatus(writer.current?.locked ? '保存冲突，请加载服务端答卷' : '保存失败，请重试');
       throw e;
     }
   };
@@ -343,7 +381,11 @@ export function ExamPage({ id }: { id: string }) {
         e.returnValue = '';
       }
     };
-    const removeGuard=registerLeaveGuard(()=>{if(!activeRef.current||revision.current<=savedRevision.current)return true;void save().catch(()=>{});return window.confirm('还有未保存的考试答案。离开可能丢失当前更改，考试计时仍会继续。确认离开？');});
+    const removeGuard = registerLeaveGuard(() => {
+      if (!activeRef.current || revision.current <= savedRevision.current) return true;
+      void save().catch(() => {});
+      return window.confirm('还有未保存的考试答案。离开可能丢失当前更改，考试计时仍会继续。确认离开？');
+    });
     window.addEventListener('beforeunload', before);
     return () => {
       clearInterval(interval);
@@ -354,7 +396,10 @@ export function ExamPage({ id }: { id: string }) {
   }, []);
   const submit = async (expired = false) => {
     if (submitting.current) return;
-    expired=expired||!!latestAttempt.current&&secondsLeft(latestAttempt.current.expiresAt,Date.now()+serverOffset.current)===0;
+    expired =
+      expired ||
+      (!!latestAttempt.current &&
+        secondsLeft(latestAttempt.current.expiresAt, Date.now() + serverOffset.current) === 0);
     submitting.current = true;
     setSubmitError('');
     setBusy(true);
@@ -362,7 +407,7 @@ export function ExamPage({ id }: { id: string }) {
     try {
       if (!expired) await save();
       else await queue.current.catch(() => {});
-      const a = await api.submitExam(id, expired ? undefined : answersRef.current,writer.current?.revision);
+      const a = await api.submitExam(id, expired ? undefined : answersRef.current, writer.current?.revision);
       activeRef.current = false;
       setAttempt(a);
       setAnswers(a.answers);
@@ -370,17 +415,23 @@ export function ExamPage({ id }: { id: string }) {
       notify(expired ? '考试时间已结束，已提交保存的答案' : '答卷已提交');
     } catch (e) {
       // A lost HTTP response does not prove that the server rejected the submission.
-      if((e as {status?:number})?.status===0){
-        try{
-          const confirmed=await api.attempt(id);
-          if(confirmed.status!=='active'){
-            activeRef.current=false;setAttempt(confirmed);setAnswers(confirmed.answers);
-            await refresh().catch(()=>{});notify('已从服务端确认交卷结果');return;
+      if ((e as { status?: number })?.status === 0) {
+        try {
+          const confirmed = await api.attempt(id);
+          if (confirmed.status !== 'active') {
+            activeRef.current = false;
+            setAttempt(confirmed);
+            setAnswers(confirmed.answers);
+            await refresh().catch(() => {});
+            notify('已从服务端确认交卷结果');
+            return;
           }
-        }catch{/* Keep the original failure and explicit retry when confirmation is unavailable. */}
+        } catch {
+          /* Keep the original failure and explicit retry when confirmation is unavailable. */
+        }
       }
       writer.current?.lockOnConflict(e);
-      if(writer.current?.locked)setSaveStatus('答卷有更新，请先加载服务端答卷');
+      if (writer.current?.locked) setSaveStatus('答卷有更新，请先加载服务端答卷');
       setSubmitError((e as Error)?.message || '交卷未完成，请检查连接后重试。');
     } finally {
       setBusy(false);
@@ -396,8 +447,8 @@ export function ExamPage({ id }: { id: string }) {
   }, [remaining, attempt?.status]);
   if (error) return <ErrorState message={error} retry={() => void load()} />;
   if (!attempt) return <Loading text="正在恢复答卷" />;
-  const resultCourse=data.courses.find(c=>c.id===attempt.courseId&&c.version===attempt.version);
-  const quotaSpent=resultCourse?examEntry(resultCourse,data).exhausted:false;
+  const resultCourse = data.courses.find((c) => c.id === attempt.courseId && c.version === attempt.version);
+  const quotaSpent = resultCourse ? examEntry(resultCourse, data).exhausted : false;
   const courseTitle =
     data.attempts.find((a) => a.id === id)?.title ||
     data.courses.find((c) => c.id === attempt.courseId)?.title ||
@@ -407,7 +458,11 @@ export function ExamPage({ id }: { id: string }) {
   if (attempt.status !== 'active')
     return (
       <>
-        <PageTitle title={courseTitle} description="考试结果与作答回顾" back={() => go(returnDestination(location.hash,'/history'))}>
+        <PageTitle
+          title={courseTitle}
+          description="考试结果与作答回顾"
+          back={() => go(returnDestination(location.hash, '/history'))}
+        >
           <button className="btn" onClick={() => window.print()}>
             <Printer size={16} />
             打印结果
@@ -420,14 +475,20 @@ export function ExamPage({ id }: { id: string }) {
           }
         >
           <span className="result-icon">
-            {attempt.status === 'pending_review' ? <Clock3 size={40} /> : attempt.passed ? <CheckCircle2 size={40} /> : <CircleAlert size={40} />}
+            {attempt.status === 'pending_review' ? (
+              <Clock3 size={40} />
+            ) : attempt.passed ? (
+              <CheckCircle2 size={40} />
+            ) : (
+              <CircleAlert size={40} />
+            )}
           </span>
           <div>
             <span className="eyebrow">
               {attempt.status === 'pending_review' ? '主观题待阅卷' : '本次考试成绩'}
             </span>
             <h1>
-              {attempt.status === 'pending_review' ? '待定' : attempt.score ?? '—'}
+              {attempt.status === 'pending_review' ? '待定' : (attempt.score ?? '—')}
               <small>{attempt.status === 'pending_review' ? '最终成绩' : '/ 100 分'}</small>
             </h1>
             <p>
@@ -435,7 +496,9 @@ export function ExamPage({ id }: { id: string }) {
                 ? `客观题已得 ${attempt.score ?? '—'} 分，主观题阅卷后公布最终成绩。`
                 : attempt.passed
                   ? '恭喜你，通过本次考试'
-                  : quotaSpent?'本版本考试次数已用完，可回顾答卷巩固知识。':'继续巩固知识，为下一次考试做好准备。'}
+                  : quotaSpent
+                    ? '本版本考试次数已用完，可回顾答卷巩固知识。'
+                    : '继续巩固知识，为下一次考试做好准备。'}
             </p>
           </div>
           <span className="result-status">
@@ -518,16 +581,42 @@ export function ExamPage({ id }: { id: string }) {
         </div>
         <span className={saveError ? 'danger-text' : 'save-state'}>{saveStatus}</span>
       </div>
-      {(saveError||submitError) && (
+      {(saveError || submitError) && (
         <div className="error-note" role="alert">
-          {submitError||saveError}
-          <button className="text-btn" disabled={busy} onClick={() => writer.current?.locked?void load():submitError?void submit(remaining===0):void save().catch(() => {})}>
-            {writer.current?.locked?'放弃本地更改并加载服务端答卷':submitError?remaining===0?'重新提交已保存的答案':'重试交卷':'重试保存'}
+          {submitError || saveError}
+          <button
+            className="text-btn"
+            disabled={busy}
+            onClick={() =>
+              writer.current?.locked
+                ? void load()
+                : submitError
+                  ? void submit(remaining === 0)
+                  : void save().catch(() => {})
+            }
+          >
+            {writer.current?.locked
+              ? '放弃本地更改并加载服务端答卷'
+              : submitError
+                ? remaining === 0
+                  ? '重新提交已保存的答案'
+                  : '重试交卷'
+                : '重试保存'}
           </button>
         </div>
       )}
-      {offlineReason&&<p className="notice" role="alert">考试作答需要联网保存：{offlineReason}。恢复连接后请先重试保存，再提交答卷。</p>}
-      {remaining===0&&<p className="notice" role="status">{busy?'考试时间已结束，正在提交已保存的答案。':'考试时间已结束，不能继续修改。请确认已保存的答案提交成功。'}</p>}
+      {offlineReason && (
+        <p className="notice" role="alert">
+          考试作答需要联网保存：{offlineReason}。恢复连接后请先重试保存，再提交答卷。
+        </p>
+      )}
+      {remaining === 0 && (
+        <p className="notice" role="status">
+          {busy
+            ? '考试时间已结束，正在提交已保存的答案。'
+            : '考试时间已结束，不能继续修改。请确认已保存的答案提交成功。'}
+        </p>
+      )}
       <div className="exam-layout">
         <section className="question-panel">
           <div className="question-meta">
@@ -545,7 +634,10 @@ export function ExamPage({ id }: { id: string }) {
                 ? '请选择一个答案'
                 : '请在下方填写答案'}
           </p>
-          <fieldset disabled={busy || remaining === 0 || writer.current?.locked || Boolean(offlineReason)} className="answer-options">
+          <fieldset
+            disabled={busy || remaining === 0 || writer.current?.locked || Boolean(offlineReason)}
+            className="answer-options"
+          >
             <legend className="sr-only">{q.title}</legend>
             {['single', 'multiple', 'boolean'].includes(q.type) ? (
               q.options.map((o) => (
@@ -616,7 +708,11 @@ export function ExamPage({ id }: { id: string }) {
             已作答 <i />
             未作答
           </p>
-          <button className="btn primary full" disabled={busy||writer.current?.locked||Boolean(offlineReason)} onClick={() => setConfirm(true)}>
+          <button
+            className="btn primary full"
+            disabled={busy || writer.current?.locked || Boolean(offlineReason)}
+            onClick={() => setConfirm(true)}
+          >
             {busy ? <Loader2 className="spin" size={16} /> : <CheckCircle2 size={16} />}{' '}
             {busy ? '正在提交' : '提交答卷'}
           </button>
@@ -632,7 +728,11 @@ export function ExamPage({ id }: { id: string }) {
               <button className="btn" onClick={() => setConfirm(false)}>
                 继续作答
               </button>
-              <button className="btn primary" disabled={Boolean(offlineReason)} onClick={() => void submit(remaining === 0)}>
+              <button
+                className="btn primary"
+                disabled={Boolean(offlineReason)}
+                onClick={() => void submit(remaining === 0)}
+              >
                 确认提交
               </button>
             </>
@@ -666,8 +766,16 @@ export function TrainingPage({ id }: { id: string }) {
     [retryId, setRetryId] = useState('');
   // 离线时保存与结束一律禁用：表达要落库才算数，让用户以为已保存比直接报错更糟。
   const offlineReason = useOfflineGuard()();
-  const draftText=useRef(text);draftText.current=text;
-  useEffect(()=>protectUnsaved(()=>Boolean(draftText.current.trim()),'训练表达尚未保存，离开可能丢失内容。请先保存表达或结束训练，仍要离开？'),[]);
+  const draftText = useRef(text);
+  draftText.current = text;
+  useEffect(
+    () =>
+      protectUnsaved(
+        () => Boolean(draftText.current.trim()),
+        '训练表达尚未保存，离开可能丢失内容。请先保存表达或结束训练，仍要离开？',
+      ),
+    [],
+  );
   const messageId = useRef(randomId());
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -708,7 +816,7 @@ export function TrainingPage({ id }: { id: string }) {
       remote.setValue(await api.training(id));
       setText('');
       messageId.current = randomId();
-      draftText.current='';
+      draftText.current = '';
       notify('练习内容已保存');
     } catch (e) {
       notify((e as Error).message, true);
@@ -771,8 +879,12 @@ export function TrainingPage({ id }: { id: string }) {
     if (blocked) return;
     setBusy(true);
     try {
-      await api.finishTraining(id,text.trim()?{id:messageId.current,text:`[${perspective}] ${text.trim()}`}:undefined);
-      draftText.current='';setText('');
+      await api.finishTraining(
+        id,
+        text.trim() ? { id: messageId.current, text: `[${perspective}] ${text.trim()}` } : undefined,
+      );
+      draftText.current = '';
+      setText('');
       await refresh();
       go('/recap/' + id);
     } catch (e) {
@@ -808,7 +920,7 @@ export function TrainingPage({ id }: { id: string }) {
       <PageTitle
         title={title}
         description={`${course?.trainingMode || '场景练习'} · 本次已练习 ${elapsed} 分钟`}
-        back={() => go(returnDestination(location.hash,'/history'))}
+        back={() => go(returnDestination(location.hash, '/history'))}
       >
         <button className="btn" disabled={blocked} onClick={() => setConfirm(true)}>
           <Flag size={16} />
@@ -831,7 +943,10 @@ export function TrainingPage({ id }: { id: string }) {
                 className={perspective === role ? 'selected' : ''}
                 aria-pressed={perspective === role}
                 disabled={blocked}
-                onClick={() => {if(perspective!==role)messageId.current=randomId();setPerspective(role);}}
+                onClick={() => {
+                  if (perspective !== role) messageId.current = randomId();
+                  setPerspective(role);
+                }}
               >
                 {role}
               </button>
@@ -850,17 +965,19 @@ export function TrainingPage({ id }: { id: string }) {
             </span>
           </header>
           <div className="training-scroll">
-            {t.messages.length === 0 && <div className="training-start">
-              <span>
-                <Headphones size={22} />
-              </span>
-              <h3>准备好，开始练习吧</h3>
-              <p>
-                {voiceEnabled
-                  ? '阅读左侧训练目标，按住按钮说出你的表达，客户会回应你。'
-                  : '阅读左侧训练目标，输入你的表达或跟读文本。'}
-              </p>
-            </div>}
+            {t.messages.length === 0 && (
+              <div className="training-start">
+                <span>
+                  <Headphones size={22} />
+                </span>
+                <h3>准备好，开始练习吧</h3>
+                <p>
+                  {voiceEnabled
+                    ? '阅读左侧训练目标，按住按钮说出你的表达，客户会回应你。'
+                    : '阅读左侧训练目标，输入你的表达或跟读文本。'}
+                </p>
+              </div>
+            )}
             {t.messages.map((m) => (
               <div className={`training-message ${m.speaker === 'ai' ? 'ai' : ''}`} key={m.id}>
                 <span className="mini-avatar">{m.speaker === 'ai' ? '客' : '我'}</span>
@@ -869,7 +986,12 @@ export function TrainingPage({ id }: { id: string }) {
                     {m.speaker === 'ai' ? '客户回复' : '我的练习'} <time>{dateTime(m.created_at)}</time>
                   </span>
                   <p>{m.text}</p>
-                  {m.audioUrl && <AudioClip src={m.audioUrl} label={m.speaker === 'ai' ? '播放客户语音' : '播放我的录音'} />}
+                  {m.audioUrl && (
+                    <AudioClip
+                      src={m.audioUrl}
+                      label={m.speaker === 'ai' ? '播放客户语音' : '播放我的录音'}
+                    />
+                  )}
                   <VoiceMetricsLine metrics={m.metrics} />
                   <small>
                     <Check size={12} />
@@ -1032,11 +1154,11 @@ export function TrainingPage({ id }: { id: string }) {
             </>
           }
         >
-          <p>本次已保存 {t.messages.filter((m) => m.speaker !== 'ai').length} 条表达，结束后进入待评价状态。</p>
+          <p>
+            本次已保存 {t.messages.filter((m) => m.speaker !== 'ai').length} 条表达，结束后进入待评价状态。
+          </p>
           {text.trim() && (
-            <div className="error-note">
-              输入框中的表达会随结束操作一起保存，保存成功后进入待评价状态。
-            </div>
+            <div className="error-note">输入框中的表达会随结束操作一起保存，保存成功后进入待评价状态。</div>
           )}
           {offlineReason && <div className="error-note">{offlineReason}，请恢复连接后再结束训练。</div>}
         </Modal>
@@ -1046,8 +1168,8 @@ export function TrainingPage({ id }: { id: string }) {
 }
 export function RecapPage({ id }: { id: string }) {
   const { data, go, refresh, notify } = usePortal();
-  const summary=data.training.find(t=>t.id===id);
-  const remote = useRemote(() => api.training(id), [id,summary?.status,summary?.score]);
+  const summary = data.training.find((t) => t.id === id);
+  const remote = useRemote(() => api.training(id), [id, summary?.status, summary?.score]);
   const [tab, setTab] = useState('report'),
     [busy, setBusy] = useState(false),
     [scoring, setScoring] = useState(false),
@@ -1090,7 +1212,11 @@ export function RecapPage({ id }: { id: string }) {
   };
   return (
     <>
-      <PageTitle title="训练复盘" description={`${title} · v${s.course_version}`} back={() => go(returnDestination(location.hash,'/history'))}>
+      <PageTitle
+        title="训练复盘"
+        description={`${title} · v${s.course_version}`}
+        back={() => go(returnDestination(location.hash, '/history'))}
+      >
         <button className="btn" onClick={remote.retry}>
           刷新评价
         </button>
@@ -1137,7 +1263,12 @@ export function RecapPage({ id }: { id: string }) {
           ['dialogue', '话术复盘'],
           ['tips', '训练建议'],
         ].map(([id, label]) => (
-          <button key={id} className={tab === id ? 'selected' : ''} aria-pressed={tab === id} onClick={() => setTab(id)}>
+          <button
+            key={id}
+            className={tab === id ? 'selected' : ''}
+            aria-pressed={tab === id}
+            onClick={() => setTab(id)}
+          >
             {label}
           </button>
         ))}
@@ -1166,7 +1297,11 @@ export function RecapPage({ id }: { id: string }) {
             {pending ? (
               <>
                 {!auto && s.status === 'pending_review' && (
-                  <button className="btn" disabled={scoring || Boolean(offlineReason)} onClick={() => void score()}>
+                  <button
+                    className="btn"
+                    disabled={scoring || Boolean(offlineReason)}
+                    onClick={() => void score()}
+                  >
                     {scoring ? '正在生成…' : '生成 AI 初评'}
                   </button>
                 )}
@@ -1201,7 +1336,11 @@ export function RecapPage({ id }: { id: string }) {
                 ))}
               </div>
               {spoken.some((m) => m.audioUrl) && (
-                <button className="text-btn" disabled={purging || Boolean(offlineReason)} onClick={() => void purge()}>
+                <button
+                  className="text-btn"
+                  disabled={purging || Boolean(offlineReason)}
+                  onClick={() => void purge()}
+                >
                   <Trash2 size={14} />
                   {purging ? '正在删除…' : '删除我的录音（保留转写）'}
                 </button>
@@ -1231,7 +1370,11 @@ export function RecapPage({ id }: { id: string }) {
               <span>03</span>
               <div>
                 <h3>参考具体评价</h3>
-                <p>{s.evaluation?.feedback || auto?.summary || '等待管理员反馈后，再有针对性地完成下一次练习。'}</p>
+                <p>
+                  {s.evaluation?.feedback ||
+                    auto?.summary ||
+                    '等待管理员反馈后，再有针对性地完成下一次练习。'}
+                </p>
               </div>
             </div>
           </>

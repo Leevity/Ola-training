@@ -1,8 +1,8 @@
 import { KnowledgeDownload } from './knowledge-download';
-import {withReturnTo,returnDestination,routeChoice,choiceRoute} from '../../shared/learner-navigation';
-import {learningHistory} from '../../shared/learner-history';
-import {useHistoryPage} from '@ola/classroom-ui/history-page';
-import {keepListScroll} from '../../shared/learner-list-scroll';
+import { withReturnTo, returnDestination, routeChoice, choiceRoute } from '../../shared/learner-navigation';
+import { learningHistory } from '../../shared/learner-history';
+import { useHistoryPage } from '@ola/classroom-ui/history-page';
+import { keepListScroll } from '../../shared/learner-list-scroll';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
@@ -75,7 +75,7 @@ export function CourseCard({ course }: { course: Course }) {
           <span>{course.category}</span>
           <span>
             <Clock3 size={13} />
-            {course.kind === "exam" ? course.examMinutes : course.duration} 分钟
+            {course.kind === 'exam' ? course.examMinutes : course.duration} 分钟
           </span>
         </div>
         {value > 0 && (
@@ -90,9 +90,31 @@ export function CourseCard({ course }: { course: Course }) {
 }
 export function HomePage() {
   const { data, user, go } = usePortal();
+  const [bannerIndex, setBannerIndex] = useState(0);
+  const banners = data.home?.banners ?? [];
+  const sections = data.home?.sections ?? [];
+  const recommendedCourses = (data.home?.recommendations ?? [])
+    .map((id) => data.courses.find((c) => c.id === id))
+    .filter((c): c is Course => Boolean(c));
+  useEffect(() => {
+    if (banners.length < 2) {
+      setBannerIndex(0);
+      return;
+    }
+    const timer = setInterval(() => setBannerIndex((v) => (v + 1) % banners.length), 4800);
+    return () => clearInterval(timer);
+  }, [banners.length]);
+  const openBannerHref = (href: string) => {
+    if (/^https:\/\//i.test(href)) {
+      window.open(href, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    go(href.startsWith('#/') ? href.slice(1) : href);
+  };
+  const activeBanner = banners.length ? banners[Math.min(bannerIndex, banners.length - 1)] : null;
   const todo = data.tasks.filter((t) => !['已完成', '已到期', '未开始'].includes(taskStatus(t, data)));
   const resume = nextLearningCourse(data);
-  const summary=learningSummary(data);
+  const summary = learningSummary(data);
   const completedTasks = data.tasks.filter((t) => taskStatus(t, data) === '已完成').length;
   const historyCount = data.progress.length + data.training.length + data.attempts.length;
   return (
@@ -103,6 +125,42 @@ export function HomePage() {
           {new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })}
         </span>
       </PageTitle>
+      {activeBanner && (
+        <section className="whale-banner" aria-label="企业焦点轮播" style={{ marginBottom: 20 }}>
+          <img
+            src={activeBanner.image}
+            alt=""
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.src = '/assets/ola-app-icon.png';
+            }}
+          />
+          <div>
+            <h3>{activeBanner.title}</h3>
+            {activeBanner.sub && <p>{activeBanner.sub}</p>}
+            {banners.length > 1 && (
+              <div role="group" aria-label="切换轮播" style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                {banners.map((item, i) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-label={`轮播 ${i + 1}`}
+                    aria-pressed={bannerIndex === i}
+                    className="text-btn"
+                    onClick={() => setBannerIndex(i)}
+                  >
+                    {bannerIndex === i ? '●' : '○'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button className="btn primary" onClick={() => openBannerHref(activeBanner.href)}>
+            立即查看
+            <ArrowRight size={16} />
+          </button>
+        </section>
+      )}
       <div className="home-primary">
         <section className="resume-panel">
           <div className="resume-copy">
@@ -126,7 +184,7 @@ export function HomePage() {
             )}
             <button
               className="btn primary"
-              onClick={() => go(resume ? courseEntry(resume,data).href : '/courses')}
+              onClick={() => go(resume ? courseEntry(resume, data).href : '/courses')}
             >
               {resume ? (percent(resume, data) > 0 ? '继续学习' : '开始学习') : '浏览课程'}
               <ArrowRight size={17} />
@@ -206,24 +264,62 @@ export function HomePage() {
           <ArrowRight size={16} />
         </button>
       </div>
-      <div className="section-head section-space">
-        <div>
-          <h2>企业精选课程</h2>
-          <p>把知识学懂，把技能练熟</p>
-        </div>
-        <button className="text-btn" onClick={() => go('/courses')}>
-          查看全部课程
-          <ArrowRight size={16} />
-        </button>
-      </div>
-      {data.courses.some(c=>c.kind==='learn') ? (
-        <div className="course-grid">
-          {data.courses.filter(c=>c.kind==='learn').slice(0, 3).map((c) => (
-            <CourseCard key={c.id} course={c} />
-          ))}
-        </div>
-      ) : (
-        <Empty title="课程即将上线" hint="管理员发布课程后会显示在这里" />
+      {sections.map((section) => {
+        const items = section.courseIds
+          .map((id) => data.courses.find((c) => c.id === id))
+          .filter((c): c is Course => c !== undefined && c.kind === section.kind);
+        if (!items.length) return null;
+        return (
+          <div key={section.id}>
+            <div className="section-head section-space">
+              <div>
+                <h2>{section.title}</h2>
+                <p>企业配置专题 · {labels[section.kind]}</p>
+              </div>
+              <button className="text-btn" onClick={() => go('/courses')}>
+                查看全部课程
+                <ArrowRight size={16} />
+              </button>
+            </div>
+            <div className="course-grid">
+              {items.slice(0, 6).map((c) => (
+                <CourseCard key={c.id} course={c} />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      {!sections.length && (
+        <>
+          <div className="section-head section-space">
+            <div>
+              <h2>{recommendedCourses.length ? '为你推荐' : '企业精选课程'}</h2>
+              <p>把知识学懂，把技能练熟</p>
+            </div>
+            <button className="text-btn" onClick={() => go('/courses')}>
+              查看全部课程
+              <ArrowRight size={16} />
+            </button>
+          </div>
+          {recommendedCourses.length ? (
+            <div className="course-grid">
+              {recommendedCourses.slice(0, 6).map((c) => (
+                <CourseCard key={c.id} course={c} />
+              ))}
+            </div>
+          ) : data.courses.some((c) => c.kind === 'learn') ? (
+            <div className="course-grid">
+              {data.courses
+                .filter((c) => c.kind === 'learn')
+                .slice(0, 3)
+                .map((c) => (
+                  <CourseCard key={c.id} course={c} />
+                ))}
+            </div>
+          ) : (
+            <Empty title="课程即将上线" hint="管理员发布课程后会显示在这里" />
+          )}
+        </>
       )}
       <section className="whale-banner">
         <img src="/assets/ola-app-icon.png" alt="" />
@@ -404,7 +500,9 @@ function TaskRow({ task }: { task: Task }) {
           </span>
         </div>
         <p>{task.description || '完成管理员指定的学习、训练和考试课程'}</p>
-        {status==='进行中'&&taskActivityHint(task,data)&&<p className="task-activity-hint">{taskActivityHint(task,data)}</p>}
+        {status === '进行中' && taskActivityHint(task, data) && (
+          <p className="task-activity-hint">{taskActivityHint(task, data)}</p>
+        )}
         <div className="task-metadata">
           <span>
             <CalendarDays size={14} />
@@ -521,7 +619,11 @@ export function TaskDetail({ id }: { id: string }) {
     value = taskPercent(t, data);
   return (
     <>
-      <PageTitle title={t.title} description={t.description} back={() => go(returnDestination(location.hash,'/tasks'))}>
+      <PageTitle
+        title={t.title}
+        description={t.description}
+        back={() => go(returnDestination(location.hash, '/tasks'))}
+      >
         <span className="badge blue">{status}</span>
       </PageTitle>
       <section className="task-detail-summary">
@@ -550,7 +652,7 @@ export function TaskDetail({ id }: { id: string }) {
         {t.snapshot.map((c, index) => {
           const done = data.completed.includes(key(c)),
             locked = t.sequential && t.snapshot.slice(0, index).some((p) => !data.completed.includes(key(p)));
-          const activity=phaseActivity(c,data);
+          const activity = phaseActivity(c, data);
           const inactive = status === '未开始' || status === '已到期';
           return (
             <div key={c.id} className={'path-row ' + (done ? 'completed' : '')}>
@@ -563,14 +665,13 @@ export function TaskDetail({ id }: { id: string }) {
                 </span>
                 <h3>{c.title}</h3>
                 <p>
-                  课程版本 v{c.version} ·{' '}
-                  {done ? '已完成' : locked ? '完成前一阶段后解锁' : activity.status}
+                  课程版本 v{c.version} · {done ? '已完成' : locked ? '完成前一阶段后解锁' : activity.status}
                 </p>
               </div>
               <button
                 className={'btn ' + (!done && !locked ? 'primary' : '')}
                 disabled={!done && (locked || inactive)}
-                onClick={() => go(withReturnTo(activity.href,location.hash))}
+                onClick={() => go(withReturnTo(activity.href, location.hash))}
               >
                 {locked && !done ? <LockKeyhole size={15} /> : null}
                 {done ? '查看课程' : inactive ? status : locked ? '待解锁' : activity.action}
@@ -588,7 +689,9 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
   const v = version || data.courses.find((c) => c.id === id)?.version || 1;
   const remote = useRemote(() => api.course(id, v), [id, v]);
   const reviews = useRemote(() => api.reviews(id), [id]);
-  const [tab, setTab] = useState(()=>routeChoice(location.hash,'tab',['intro','outline','reviews'],'intro')),
+  const [tab, setTab] = useState(() =>
+      routeChoice(location.hash, 'tab', ['intro', 'outline', 'reviews'], 'intro'),
+    ),
     [busy, setBusy] = useState(false),
     [rules, setRules] = useState(false);
   // 开始考试与收藏都要落库；离线时禁用，避免出现「已经进入考试」的假象。
@@ -598,7 +701,7 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
   if (!c) return <Loading />;
   const done = percent(c, data),
     favorite = data.favorites.includes(id);
-  const exam=examEntry(c,data);
+  const exam = examEntry(c, data);
   const start = async () => {
     if (offlineReason) {
       notify(offlineReason, true);
@@ -606,18 +709,21 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
     }
     setBusy(true);
     try {
-      if (c.kind === 'learn') go(withReturnTo(`/content/${c.id}?v=${c.version}`,location.hash));
+      if (c.kind === 'learn') go(withReturnTo(`/content/${c.id}?v=${c.version}`, location.hash));
       else if (c.kind === 'exam') {
-        if(exam.exhausted&&exam.latest){go(withReturnTo('/exam/'+exam.latest.id,location.hash));return;}
+        if (exam.exhausted && exam.latest) {
+          go(withReturnTo('/exam/' + exam.latest.id, location.hash));
+          return;
+        }
         const a = await api.startExam(c);
-        go(withReturnTo('/exam/' + a.id,location.hash));
+        go(withReturnTo('/exam/' + a.id, location.hash));
       } else {
         const existing = data.training.find(
           (t) => t.courseId === id && t.version === v && t.status === 'active',
         );
         const s = existing || (await api.startTraining(c));
         await refresh();
-        go(withReturnTo('/training/' + s.id,location.hash));
+        go(withReturnTo('/training/' + s.id, location.hash));
       }
     } catch (e) {
       notify((e as Error).message, true);
@@ -627,7 +733,7 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
   };
   return (
     <>
-      <PageTitle title="课程详情" back={() => go(returnDestination(location.hash,'/courses'))}>
+      <PageTitle title="课程详情" back={() => go(returnDestination(location.hash, '/courses'))}>
         <button
           className={'btn ' + (favorite ? 'selected' : '')}
           disabled={busy || Boolean(offlineReason)}
@@ -663,7 +769,7 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
           <div className="detail-metadata">
             <span>
               <Clock3 size={16} />
-              {c.kind === "exam" ? c.examMinutes : c.duration} 分钟
+              {c.kind === 'exam' ? c.examMinutes : c.duration} 分钟
             </span>
             <span>
               <BookOpen size={16} />
@@ -686,7 +792,15 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
             onClick={() => (c.kind === 'exam' ? setRules(true) : void start())}
           >
             {busy ? <Loader2 size={17} className="spin" /> : <Play size={16} fill="currentColor" />}
-            {busy ? '正在准备' : c.kind === 'exam' ? exam.action : c.kind === 'learn' && done === 100 ? '重新学习' : c.kind === 'learn' && done > 0 ? '继续学习' : actions[c.kind]}
+            {busy
+              ? '正在准备'
+              : c.kind === 'exam'
+                ? exam.action
+                : c.kind === 'learn' && done === 100
+                  ? '重新学习'
+                  : c.kind === 'learn' && done > 0
+                    ? '继续学习'
+                    : actions[c.kind]}
           </button>
         </div>
       </section>
@@ -698,7 +812,14 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
               ['outline', c.kind === 'learn' ? '课程目录' : c.kind === 'train' ? '训练要求' : '考试规则'],
               ['reviews', '学员评价'],
             ].map(([id, title]) => (
-              <button key={id} className={tab === id ? 'selected' : ''} onClick={() => {setTab(id);go(choiceRoute(location.hash,{tab:id}));}}>
+              <button
+                key={id}
+                className={tab === id ? 'selected' : ''}
+                onClick={() => {
+                  setTab(id);
+                  go(choiceRoute(location.hash, { tab: id }));
+                }}
+              >
                 {title}
               </button>
             ))}
@@ -729,7 +850,10 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
               c.kind === 'learn' ? (
                 <div className="lesson-list">
                   {c.lessons.map((l, index) => (
-                    <button key={l.id} onClick={() => go(withReturnTo(`/content/${id}?v=${v}&lesson=${index}`,location.hash))}>
+                    <button
+                      key={l.id}
+                      onClick={() => go(withReturnTo(`/content/${id}?v=${v}&lesson=${index}`, location.hash))}
+                    >
                       <span>{String(index + 1).padStart(2, '0')}</span>
                       <div>
                         <strong>{l.title}</strong>
@@ -803,7 +927,7 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
             <dt>课程类型</dt>
             <dd>{labels[c.kind]}课程</dd>
             <dt>预计时长</dt>
-            <dd>{c.kind === "exam" ? c.examMinutes : c.duration} 分钟</dd>
+            <dd>{c.kind === 'exam' ? c.examMinutes : c.duration} 分钟</dd>
             <dt>内容版本</dt>
             <dd>v{c.version}</dd>
           </dl>
@@ -825,7 +949,7 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
       </div>
       {rules && (
         <Modal
-          title={exam.exhausted?'考试次数已用完':'开始考试前请确认'}
+          title={exam.exhausted ? '考试次数已用完' : '开始考试前请确认'}
           onClose={() => !busy && setRules(false)}
           footer={
             <>
@@ -841,7 +965,11 @@ export function CourseDetail({ id, version }: { id: string; version: number }) {
         >
           <h3>{c.title}</h3>
           <ExamRules course={c} />
-          <div className="notice">{exam.exhausted?'本版本考试次数已用完，不能再开始新考试。可以查看最近答卷；已有合格记录继续有效。':'开始后即计时。离开页面不会暂停考试，重新进入将恢复尚未结束的答卷。'}</div>
+          <div className="notice">
+            {exam.exhausted
+              ? '本版本考试次数已用完，不能再开始新考试。可以查看最近答卷；已有合格记录继续有效。'
+              : '开始后即计时。离开页面不会暂停考试，重新进入将恢复尚未结束的答卷。'}
+          </div>
         </Modal>
       )}
     </>
@@ -1061,26 +1189,26 @@ export function Profile({ onPasswordChanged }: { onPasswordChanged: () => void }
     </>
   );
 }
-export {Messages} from './messages-page';
+export { Messages } from './messages-page';
 export function History() {
-  const { data, go,user } = usePortal();
-  useEffect(()=>keepListScroll(user.tenantId+':'+user.memberId),[]);
-  const [tab, setTab] = useState(()=>routeChoice(location.hash,'tab',['learn','train','exam'],'learn'));
+  const { data, go, user } = usePortal();
+  useEffect(() => keepListScroll(user.tenantId + ':' + user.memberId), []);
+  const [tab, setTab] = useState(() =>
+    routeChoice(location.hash, 'tab', ['learn', 'train', 'exam'], 'learn'),
+  );
   const lessons = learningHistory(data);
   // 工作台只带最近 50 条训练/考试；长历史由分页接口补齐，切到对应页签才发请求。
   const trainingPage = useHistoryPage(tab === 'train' ? 'train' : null, (offset) =>
     api.trainingHistory(offset),
   );
-  const examPage = useHistoryPage(tab === 'exam' ? 'exam' : null, (offset) =>
-    api.attemptHistory(offset),
-  );
+  const examPage = useHistoryPage(tab === 'exam' ? 'exam' : null, (offset) => api.attemptHistory(offset));
   const rows =
     tab === 'learn'
       ? lessons
       : tab === 'train'
         ? trainingPage.items.map((t) => ({
             id: t.id,
-            version:t.version,
+            version: t.version,
             title: t.title,
             at: t.createdAt,
             status:
@@ -1093,7 +1221,7 @@ export function History() {
           }))
         : examPage.items.map((a) => ({
             id: a.id,
-            version:a.version,
+            version: a.version,
             title: a.title,
             at: a.startedAt,
             status:
@@ -1114,7 +1242,14 @@ export function History() {
           ['train', '训练记录'],
           ['exam', '考试记录'],
         ].map(([id, title]) => (
-          <button key={id} className={tab === id ? 'selected' : ''} onClick={() => {setTab(id);go(choiceRoute(location.hash,{tab:id}));}}>
+          <button
+            key={id}
+            className={tab === id ? 'selected' : ''}
+            onClick={() => {
+              setTab(id);
+              go(choiceRoute(location.hash, { tab: id }));
+            }}
+          >
             {title}
           </button>
         ))}
@@ -1122,7 +1257,7 @@ export function History() {
       <div className="history-list">
         {rows.length ? (
           rows.map((r) => (
-            <button key={r.id} onClick={() => go(withReturnTo(r.href,location.hash))}>
+            <button key={r.id} onClick={() => go(withReturnTo(r.href, location.hash))}>
               <span className="soft-icon">
                 {tab === 'learn' ? (
                   <BookOpen size={20} />
@@ -1134,7 +1269,9 @@ export function History() {
               </span>
               <div>
                 <strong>{r.title}</strong>
-                <p>v{r.version} · {dateTime(r.at)}</p>
+                <p>
+                  v{r.version} · {dateTime(r.at)}
+                </p>
               </div>
               <span className="badge blue">{r.status}</span>
               <ChevronRight size={18} />
@@ -1173,15 +1310,15 @@ export function History() {
   );
 }
 export function Growth() {
-  const { data, go, run, refresh,user,notify } = usePortal();
-  useEffect(()=>keepListScroll(user.tenantId+':'+user.memberId),[]);
+  const { data, go, run, refresh, user, notify } = usePortal();
+  useEffect(() => keepListScroll(user.tenantId + ':' + user.memberId), []);
   const [edit, setEdit] = useState<Course | null>(null),
     [rating, setRating] = useState(5),
     [comment, setComment] = useState(''),
     [busy, setBusy] = useState(false);
   // 课程评价要落库：离线时禁用保存，恢复后由用户重新点击。
   const offlineReason = useOfflineGuard()();
-  const [tab, setTab] = useState(()=>routeChoice(location.hash,'tab',['ability','reviews'],'ability'));
+  const [tab, setTab] = useState(() => routeChoice(location.hash, 'tab', ['ability', 'reviews'], 'ability'));
   const evaluated = data.training.filter(
     (t) => ['completed', 'failed'].includes(t.status) && t.score !== null,
   );
@@ -1205,10 +1342,22 @@ export function Growth() {
         </button>
       </div>
       <nav className="workspace-tabs" aria-label="成长评价分类">
-        <button className={tab === 'ability' ? 'selected' : ''} onClick={() => {setTab('ability');go(choiceRoute(location.hash,{tab:'ability'}));}}>
+        <button
+          className={tab === 'ability' ? 'selected' : ''}
+          onClick={() => {
+            setTab('ability');
+            go(choiceRoute(location.hash, { tab: 'ability' }));
+          }}
+        >
           训练综合评价
         </button>
-        <button className={tab === 'reviews' ? 'selected' : ''} onClick={() => {setTab('reviews');go(choiceRoute(location.hash,{tab:'reviews'}));}}>
+        <button
+          className={tab === 'reviews' ? 'selected' : ''}
+          onClick={() => {
+            setTab('reviews');
+            go(choiceRoute(location.hash, { tab: 'reviews' }));
+          }}
+        >
           课程评价
         </button>
       </nav>
@@ -1230,11 +1379,17 @@ export function Growth() {
                 </div>
               </div>
               {evaluated.map((t) => (
-                <button className="evaluation-row" key={t.id} onClick={() => go(withReturnTo('/recap/' + t.id,location.hash))}>
+                <button
+                  className="evaluation-row"
+                  key={t.id}
+                  onClick={() => go(withReturnTo('/recap/' + t.id, location.hash))}
+                >
                   <CheckCircle2 size={20} />
                   <div>
                     <strong>{t.title}</strong>
-                    <small className="muted">v{t.version} · {dateTime(t.createdAt)}</small>
+                    <small className="muted">
+                      v{t.version} · {dateTime(t.createdAt)}
+                    </small>
                     <p>{t.evaluation?.feedback || '查看评价与复盘'}</p>
                   </div>
                   <b>{t.score} 分</b>
@@ -1348,7 +1503,7 @@ export function Growth() {
   );
 }
 export function Leaderboard() {
-  const { user,go } = usePortal();
+  const { user, go } = usePortal();
   const remote = useRemote(() =>
     api.request<{
       items: {
@@ -1363,7 +1518,7 @@ export function Leaderboard() {
       }[];
     }>('/learn/leaderboard'),
   );
-  const [mode, setMode] = useState(()=>routeChoice(location.hash,'mode',['people','teams'],'people'));
+  const [mode, setMode] = useState(() => routeChoice(location.hash, 'mode', ['people', 'teams'], 'people'));
   if (remote.error) return <ErrorState message={remote.error} retry={remote.retry} />;
   if (!remote.value) return <Loading />;
   const items = remote.value.items;
@@ -1388,10 +1543,22 @@ export function Leaderboard() {
     <>
       <PageTitle title="学习排行榜" description="按完成任务、学习课时和通过考试数量依次排序。" />
       <div className="large-tabs">
-        <button className={mode === 'people' ? 'selected' : ''} onClick={() => {setMode('people');go(choiceRoute(location.hash,{mode:'people'}));}}>
+        <button
+          className={mode === 'people' ? 'selected' : ''}
+          onClick={() => {
+            setMode('people');
+            go(choiceRoute(location.hash, { mode: 'people' }));
+          }}
+        >
           个人排行
         </button>
-        <button className={mode === 'teams' ? 'selected' : ''} onClick={() => {setMode('teams');go(choiceRoute(location.hash,{mode:'teams'}));}}>
+        <button
+          className={mode === 'teams' ? 'selected' : ''}
+          onClick={() => {
+            setMode('teams');
+            go(choiceRoute(location.hash, { mode: 'teams' }));
+          }}
+        >
           部门排行
         </button>
       </div>
@@ -1405,8 +1572,9 @@ export function Leaderboard() {
         </div>
         {rows.map((r, index) => (
           <div className={'ranking-row ' + (r.isMe ? 'is-me' : '')} key={r.id}>
-            <span className={index < 3 ? `rank-medal rank-${index+1}` : ''}>
-              {index < 3 && <Trophy size={20} aria-hidden="true"/>}{index + 1}
+            <span className={index < 3 ? `rank-medal rank-${index + 1}` : ''}>
+              {index < 3 && <Trophy size={20} aria-hidden="true" />}
+              {index + 1}
             </span>
             <div>
               <strong>
@@ -1421,7 +1589,11 @@ export function Leaderboard() {
           </div>
         ))}
       </div>
-      <p className="muted footnote">{mode==='teams'?'部门排行按当前榜单最多100名已启用成员汇总。':'展示当前企业已启用成员的累计学习数据，最多显示100位学员。'}</p>
+      <p className="muted footnote">
+        {mode === 'teams'
+          ? '部门排行按当前榜单最多100名已启用成员汇总。'
+          : '展示当前企业已启用成员的累计学习数据，最多显示100位学员。'}
+      </p>
     </>
   );
 }

@@ -10,7 +10,7 @@ import { requireContent, requireTenant } from './auth.ts';
 import { bad, conflict, HttpError, missing } from './errors.ts';
 import { id, pathId } from './schemas.ts';
 import { getCourse, iso, mutate } from './store.ts';
-import { callModel, loadProvider } from './ai-provider.ts';
+import { authoringStatus, callModel, loadProvider } from './ai-provider.ts';
 import { inspectWidgetOutput } from './generation-diagnostics.ts';
 import { validClassroom } from './maic-contract.ts';
 
@@ -115,7 +115,7 @@ export async function runAuthoringStep(db:Database,config:Config):Promise<boolea
 
 export async function registerAuthoring(app:FastifyInstance,db:Database,config:Config){
  const prefix='/api/tenants/:tenantId/authoring/jobs';
- app.get('/api/tenants/:tenantId/authoring/status',async req=>{const a=requireTenant(req);requireContent(a);const row=(await db.query('SELECT model FROM ai_provider_settings WHERE tenant_id=$1',[a.tenantId])).rows[0];return {configured:Boolean(row),model:row?.model||null};});
+ app.get('/api/tenants/:tenantId/authoring/status',async req=>{const a=requireTenant(req);requireContent(a);return authoringStatus(db,config,a.tenantId);});
  app.get(prefix,async req=>{const a=requireTenant(req);requireContent(a);return {items:(await db.query('SELECT * FROM authoring_jobs WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 100',[a.tenantId])).rows.map(row=>publicJob(row))};});
  app.get(prefix+'/:id',async req=>{const a=requireTenant(req);requireContent(a);const job=await jobById(db,a.tenantId,pathId(req.params));return {...publicJob(job,true),events:(await db.query('SELECT id,state,detail,created_at FROM authoring_events WHERE tenant_id=$1 AND job_id=$2 ORDER BY id DESC LIMIT 100',[a.tenantId,job.id])).rows.reverse()};});
  app.post(prefix,async req=>{

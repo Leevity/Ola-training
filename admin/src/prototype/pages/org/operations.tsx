@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Activity, Download, Image, Megaphone, Plus, Send, Trash2 } from 'lucide-react';
 import * as portal from '../../../portal-api';
 import { Empty, PageTitle } from '../../../ui';
+import { ReviewPanel } from '../../../review-panel';
 import { orgHref } from '../../../routes';
 import { useNotify } from '../../shell';
 import { ContentStatusBadge } from '../../labels';
@@ -12,12 +13,14 @@ const go = (href: string) => {
 
 export function OrgOperations({
   orgId,
+  canReview = false,
   view,
 }: {
   orgId: string;
+  canReview?: boolean;
   view: 'banners' | 'sections' | 'notices' | 'reports';
 }) {
-  if (view === 'reports') return <OrgReports orgId={orgId} />;
+  if (view === 'reports') return <OrgReports orgId={orgId} canReview={canReview} />;
   if (view === 'notices') return <Notices orgId={orgId} />;
   return <LayoutEditor orgId={orgId} view={view} />;
 }
@@ -479,27 +482,30 @@ function Notices({ orgId }: { orgId: string }) {
   );
 }
 
-/** 数据报表：课程维度按当前版本聚合，任务与学员维度口径与进度监控一致。 */
-function OrgReports({ orgId }: { orgId: string }) {
+/** 数据报表：课程维度按当前版本聚合，任务与学员维度口径与进度监控一致，同时内嵌主观题阅卷与训练复核。 */
+function OrgReports({ orgId, canReview }: { orgId: string; canReview: boolean }) {
   const notify = useNotify();
   const [stats, setStats] = useState<portal.OrgOverview | null>(null);
   const [courses, setCourses] = useState<portal.CourseReportRow[]>([]);
   const [members, setMembers] = useState<portal.MemberReportRow[]>([]);
   const [detail, setDetail] = useState<portal.CourseReportDetail | null>(null);
-  useEffect(() => {
-    void portal
-      .orgOverview(orgId)
-      .then(setStats)
-      .catch((e: Error) => notify(e.message, true));
-    void portal
-      .orgCourseReport(orgId)
-      .then((page) => setCourses(page.items))
-      .catch((e: Error) => notify(e.message, true));
-    void portal
-      .orgMemberReport(orgId)
-      .then((page) => setMembers(page.items))
-      .catch((e: Error) => notify(e.message, true));
+  const loadReports = useCallback(async () => {
+    try {
+      const [nextStats, nextCourses, nextMembers] = await Promise.all([
+        portal.orgOverview(orgId),
+        portal.orgCourseReport(orgId),
+        portal.orgMemberReport(orgId),
+      ]);
+      setStats(nextStats);
+      setCourses(nextCourses.items);
+      setMembers(nextMembers.items);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '加载报表失败', true);
+    }
   }, [orgId, notify]);
+  useEffect(() => {
+    void loadReports();
+  }, [loadReports]);
   const openDetail = (courseId: string) => {
     setDetail(null);
     void portal
@@ -676,6 +682,11 @@ function OrgReports({ orgId }: { orgId: string }) {
           </table>
         </div>
       </section>
+      {canReview && (
+        <div style={{ marginTop: 20 }}>
+          <ReviewPanel onDataRefresh={loadReports} />
+        </div>
+      )}
       <div className="list-summary" style={{ marginTop: 20 }}>
         <span>
           <Activity size={16} /> 报表按课程版本聚合，历史发布的数据不会被覆盖

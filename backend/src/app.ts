@@ -21,6 +21,8 @@ import { registerLearning } from './learning/index.ts';
 import { registerIntegration } from './integration.ts';
 import { registerPortal } from './portal/index.ts';
 import { registerAIProvider } from './ai-provider.ts';
+import { registerModelRouter } from './model-router.ts';
+import { registerAIExamEval } from './ai-exam-eval.ts';
 import { registerAuthoring } from './authoring.ts';
 import { registerMaterialParser } from './material-parser.ts';
 import { registerClassroomRuntime } from './classroom-runtime.ts';
@@ -30,6 +32,7 @@ import { limitKey } from './limit-key.ts';
 import { registerOpsRoutes } from './ops.ts';
 import { registerWidgetRoutes } from './widget.ts';
 import { registerGeneration } from './generation/index.ts';
+import { registerStarterPack } from './starter-pack.ts';
 import { cspDirectives } from './csp.ts';
 export async function buildApp(db:Database,config:Config,logger=false){
  const app=Fastify({logger:logger?{redact:['req.headers.cookie','req.headers.authorization','req.headers["x-csrf-token"]','req.headers["x-ola-bridge"]','body.password','body.currentPassword','body.token','body.apiKey','body.encrypted_secret']}:false,bodyLimit:2*1024*1024,requestTimeout:120000,trustProxy:config.trustProxy,routerOptions:{maxParamLength:512}});
@@ -47,7 +50,7 @@ export async function buildApp(db:Database,config:Config,logger=false){
   if(e.statusCode&&e.statusCode<500)return reply.code(e.statusCode).send({error:{code:e.code||'INVALID_REQUEST',message:e.statusCode===413?'文件或请求过大':'请求格式不正确'},requestId:req.id});
   req.log.error(error,'Request failed');return reply.code(500).send({error:{code:'INTERNAL_ERROR',message:'服务处理失败，请稍后重试'},requestId:req.id});
  });
- await registerAuth(app,db,config);await registerAccountRoutes(app,db,config);await registerPlatformRoutes(app,db,config);await registerOrgRoutes(app,db,config);await registerOrgContent(app,db,config);await registerOrgTasks(app,db);await registerOrgReports(app,db);await registerOperations(app,db);await registerOpsRoutes(app,db,config);await registerWidgetRoutes(app,db,config);
- await registerGeneration(app,db,config);await registerCourseAssets(app,db,config);await registerAdmin(app,db,config);await registerLearning(app,db,config);await registerIntegration(app,db,config);await registerPortal(app,db,config);await registerAIProvider(app,db,config);await registerVoiceRoutes(app,db,config);await registerMaterialParser(app,db,config);await registerAuthoring(app,db,config);await registerClassroomRuntime(app,db);await registerTaskReports(app,db);
+ await registerAuth(app,db,config);await registerAccountRoutes(app,db,config);await registerPlatformRoutes(app,db,config);await registerOrgRoutes(app,db,config);await registerOrgContent(app,db,config);await registerStarterPack(app,db);await registerOrgTasks(app,db);await registerOrgReports(app,db);await registerOperations(app,db);await registerOpsRoutes(app,db,config);await registerWidgetRoutes(app,db,config);
+ await registerGeneration(app,db,config);await registerCourseAssets(app,db,config);await registerAdmin(app,db,config);await registerLearning(app,db,config);await registerIntegration(app,db,config);await registerPortal(app,db,config);await registerAIProvider(app,db,config);await registerModelRouter(app,db,config);await registerAIExamEval(app,db,config);await registerVoiceRoutes(app,db,config);await registerMaterialParser(app,db,config);await registerAuthoring(app,db,config);await registerClassroomRuntime(app,db);await registerTaskReports(app,db);
  return app;
 }

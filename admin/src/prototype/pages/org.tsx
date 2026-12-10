@@ -137,6 +137,7 @@ export function OrgArea({ orgId, page }: { orgId: string; page: OrgPage }) {
     try {
       const value = await portal.orgProfile(orgId);
       if (value.id !== orgId) throw new Error('组织信息不一致，请重新进入');
+      api.setActiveTenant(value.id, value.revision);
       setProfile(value);
       const requests = await portal.orgJoinRequests(orgId);
       setPendingJoins(requests.items.length);
@@ -236,9 +237,11 @@ export function OrgArea({ orgId, page }: { orgId: string; page: OrgPage }) {
       )}
       {allowed && section === 'courses' && (
         <OrgCourses
+          org={profile}
           orgId={profile.id}
           readOnly={!canManage}
           canManage={canManage}
+          isOwner={role === 'owner'}
           view={
             page.slice('courses/'.length) as
               'list' | 'categories' | 'questions' | 'classroom' | 'training-modes'
@@ -255,6 +258,7 @@ export function OrgArea({ orgId, page }: { orgId: string; page: OrgPage }) {
       {allowed && section === 'operations' && (
         <OrgOperations
           orgId={profile.id}
+          canReview={canManage}
           view={page.slice('operations/'.length) as 'banners' | 'sections' | 'notices' | 'reports'}
         />
       )}

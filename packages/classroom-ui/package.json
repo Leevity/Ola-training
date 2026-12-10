@@ -19,6 +19,7 @@
     "./app-boundary": "./src/app-boundary.tsx",
     "./app-boundary.css": "./src/app-boundary.css",
     "./auth-form": "./src/auth-form.tsx",
+    "./markdown": "./src/markdown.tsx",
     "./history-page": "./src/history-page.ts"
   },
   "dependencies": {

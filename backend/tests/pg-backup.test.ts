@@ -109,7 +109,7 @@ test('备份包包含转储与本地产出、排除密钥与 outbox，并能解�
     recipient: { kind: 'age', value: 'age1test' },
     run,
   });
-  assert.equal(result.schemaVersion, 15);
+  assert.equal(result.schemaVersion, 16);
   assert.ok(result.files >= 4);
   assert.ok(!seenDumpUrl.includes('s3cret'), seenDumpUrl);
 
@@ -175,7 +175,7 @@ test('恢复后逐表核对行数与迁移版本，不一致即失败', async ()
   await unpackPgBackup({ file: target, into: packageDir, kind: 'age', run });
 
   const restored = await restorePg({ packageDir, databaseUrl, db, run });
-  assert.equal(restored.schemaVersion, 15);
+  assert.equal(restored.schemaVersion, 16);
 
   await db.query(
     "INSERT INTO knowledge(id,tenant_id,name,category,size,mime,status) VALUES('drill-extra','fujian','多出来的资料','测试',1,'text/plain','pending')",

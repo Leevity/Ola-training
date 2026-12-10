@@ -10,6 +10,8 @@ import {
   NotebookText,
   BookOpen,
   ChevronRight,
+  Eye,
+  EyeOff,
   GraduationCap,
   Home,
   ListChecks,
@@ -157,7 +159,7 @@ export default function App() {
     );
   // 没有可用组织时不要渲染工作台：切换器是空的，学习数据也不属于任何组织，用户只会看到一片空白。
   if (!canEnterWorkspace(session.tenants))
-    return <NoOrganization user={session.user} onSignOut={signOut} />;
+    return <NoOrganization user={session.user} onSignOut={signOut} onJoined={() => void load()} />;
   return (
     <Workspace
       key={session.user.tenantId + session.user.id}
@@ -170,6 +172,7 @@ export default function App() {
 function Login({ onLogin, onForgot }: { onLogin: () => Promise<void>; onForgot: () => void }) {
   const [email, setEmail] = useState(''),
     [password, setPassword] = useState(''),
+    [showPassword, setShowPassword] = useState(false),
     [challenge, setChallenge] = useState(''),
     [code, setCode] = useState(''),
     [busy, setBusy] = useState(false),
@@ -255,14 +258,24 @@ function Login({ onLogin, onForgot }: { onLogin: () => Promise<void>; onForgot: 
             ) : (
               <label>
                 密码
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="请输入密码"
-                />
+                <div className="password-field">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="请输入密码"
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                    onClick={() => setShowPassword((v) => !v)}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </label>
             )}
             {error && (
@@ -589,7 +602,9 @@ function Workspace({
               考试开始后按服务端时间计时，答案自动保存；到时提交。可在个人中心查看成绩、训练复盘和成长记录。
             </p>
             <h3>ola</h3>
-            <p>检索企业课程和知识原文，并按会话保存查询记录。训练页支持按住说话录音，识别结果与评分以企业实际开通的能力为准。</p>
+            <p>
+              检索企业课程和知识原文，并按会话保存查询记录。训练页支持按住说话录音，识别结果与评分以企业实际开通的能力为准。
+            </p>
           </div>
         </Modal>
       )}

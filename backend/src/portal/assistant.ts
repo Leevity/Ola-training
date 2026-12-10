@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Actor } from '../auth.ts';
+import type { Config } from '../config.ts';
+import { callModel, tryLoadProvider } from '../ai-provider.ts';
 import { courseVisible, knowledgeVisible } from '../content-access.ts';
 import type { Database } from '../db.ts';
 import { conflict, missing } from '../errors.ts';
@@ -10,6 +12,7 @@ import type { CoursePolicy } from '../learning/types.ts';
 import { id } from '../schemas.ts';
 import { filterAssistantResult, requireActor } from './helpers.ts';
 import { pageQuery } from '../store.ts';
+import { recordUsage } from '../usage.ts';
 
 const sessionId = (req: { params: unknown }) => id.parse((req.params as { id: string }).id);
 
@@ -57,7 +60,7 @@ async function ownSession(db: Database, a: Actor, sessionIdValue: string) {
   return r;
 }
 
-export async function registerPortalAssistant(app: FastifyInstance, db: Database) {
+export async function registerPortalAssistant(app: FastifyInstance, db: Database, config: Config) {
   app.get('/api/learn/assistant/sessions', async (req) => {
     const a = requireActor(req);
     const q = pageQuery.parse(req.query);
@@ -120,7 +123,7 @@ export async function registerPortalAssistant(app: FastifyInstance, db: Database
     const a = requireActor(req);
     const input = z.object({ id, text: z.string().trim().min(1).max(2000) }).parse(req.body);
     const targetId = sessionId(req);
-    return db.transaction(async (tx) => {
+    const prepared = await db.transaction(async (tx) => {
       const session = (
         await tx.query<AssistantSession>(
           'SELECT * FROM assistant_sessions WHERE tenant_id=$1 AND member_id=$2 AND id=$3 FOR UPDATE',
@@ -136,7 +139,7 @@ export async function registerPortalAssistant(app: FastifyInstance, db: Database
       ).rows[0];
       if (prior) {
         if (prior.text !== input.text) throw conflict('消息ID重复');
-        return filterAssistantResult(tx, a, prior.result);
+        return { done: await filterAssistantResult(tx, a, prior.result), session: null, sources: [] };
       }
       const learning = session.app === 'terminal' ? await personalLearningAnswer(tx, a, input.text) : null;
       if (learning) {
@@ -144,7 +147,7 @@ export async function registerPortalAssistant(app: FastifyInstance, db: Database
           'INSERT INTO assistant_messages(tenant_id,session_id,id,text,result) VALUES($1,$2,$3,$4,$5)',
           [a.tenantId, session.id, input.id, input.text, JSON.stringify(learning)],
         );
-        return learning;
+        return { done: learning, session: null, sources: [] };
       }
       const score = scorer(searchTokens(input.text));
       const courses: AssistantSource[] = (
@@ -172,9 +175,6 @@ export async function registerPortalAssistant(app: FastifyInstance, db: Database
         text_content: string;
         audience?: unknown;
       }[] = [];
-      // 候选交给数据库过滤：逐个 token 拆成 OR 条件，PostgreSQL 上可走 `knowledge_text_trgm`
-      // 表达式索引的位图扫描（`ILIKE ANY(数组)` 用不到该索引）。这样不再把整表正文读进内存，
-      // 排序仍由上面的 token 打分完成，PGlite 与 PG 结果一致（score>0 等价于命中任一 token）。
       const patterns = searchTokens(input.text).map(
         (token) => `%${token.replace(/[\\%_]/g, (char) => `\\${char}`)}%`,
       );
@@ -207,17 +207,69 @@ export async function registerPortalAssistant(app: FastifyInstance, db: Database
         .filter((row) => row.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, 4);
-      const result = {
-        mode: 'retrieval',
-        message:
-          courses.length + documents.length
-            ? '已找到相关课程与知识原文，请结合原文使用。'
-            : '未找到匹配内容，可以换一个关键词，或联系管理员补充资料。',
-        sources: [...courses, ...documents].sort((a, b) => b.score - a.score),
-      };
+      const sources = [...courses, ...documents].sort((x, y) => y.score - x.score);
+      if (!sources.length) {
+        const emptyResult = {
+          mode: 'retrieval',
+          message: '未找到匹配内容，可以换一个关键词，或联系管理员补充资料。',
+          sources: [],
+        };
+        await tx.query(
+          'INSERT INTO assistant_messages(tenant_id,session_id,id,text,result) VALUES($1,$2,$3,$4,$5)',
+          [a.tenantId, session.id, input.id, input.text, JSON.stringify(emptyResult)],
+        );
+        return { done: emptyResult, session: null, sources: [] };
+      }
+      return { done: null, session, sources };
+    });
+    if (prepared.done) return prepared.done;
+
+    let mode = 'retrieval';
+    let message = '已找到相关课程与知识原文，请结合原文使用。';
+    const ragRoute = await tryLoadProvider(db, config, a.tenantId, 'assistant_rag');
+    if (ragRoute.provider && !ragRoute.disabled) {
+      try {
+        const context = prepared.sources
+          .map((s, idx) => `[资料${idx + 1}·${s.title}]\n${s.excerpt || ''}`)
+          .join('\n\n')
+          .slice(0, 16000);
+        const system = [
+          '你是企业学习助手 ola。请仅依据下方已授权的企业课程与知识原文回答员工提问。',
+          '要求：直接给出清晰简洁的业务解答（200字以内），严禁编造资料中未提及的数字、价格、政策或承诺；若资料不足以回答某细节，请明确指出需以原文或管理员说明为准。不要输出 Markdown 标题。',
+        ].join('\n');
+        const userPrompt = `员工问题：${input.text}\n\n已授权参考资料：\n${context}`;
+        const reply = await callModel(config, ragRoute.provider, system, userPrompt, {
+          maxOutputTokens: 600,
+        });
+        await recordUsage(db, {
+          tenantId: a.tenantId,
+          category: 'llm',
+          provider: 'openai-compatible',
+          model: ragRoute.provider.model,
+          characters: reply.length + userPrompt.length,
+        });
+        mode = 'rag';
+        message = reply.trim();
+      } catch {
+        // 模型服务超时或异常时平滑降级回原文检索结果，不阻断员工查资料。
+      }
+    }
+
+    const result = { mode, message, sources: prepared.sources };
+    return db.transaction(async (tx) => {
+      const prior = (
+        await tx.query<{ text: string; result: unknown }>(
+          'SELECT text,result FROM assistant_messages WHERE tenant_id=$1 AND session_id=$2 AND id=$3',
+          [a.tenantId, prepared.session!.id, input.id],
+        )
+      ).rows[0];
+      if (prior) {
+        if (prior.text !== input.text) throw conflict('消息ID重复');
+        return filterAssistantResult(tx, a, prior.result);
+      }
       await tx.query(
         'INSERT INTO assistant_messages(tenant_id,session_id,id,text,result) VALUES($1,$2,$3,$4,$5)',
-        [a.tenantId, session.id, input.id, input.text, JSON.stringify(result)],
+        [a.tenantId, prepared.session!.id, input.id, input.text, JSON.stringify(result)],
       );
       return result;
     });

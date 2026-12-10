@@ -6,10 +6,11 @@ dotenv({path:resolve(process.cwd(),'.env')});
 export type S3Settings = {endpoint:string;region:string;bucket:string;accessKeyId:string;secretAccessKey:string;forcePathStyle:boolean};
 export type PlatformTts = {baseUrl:string;model:string;voice:string;format:string;speed:number;volume:number;apiKey:string};
 export type PlatformAsr = {baseUrl:string;model:string;language:string;apiKey:string};
+export type PlatformLlm = {baseUrl:string;model:string;apiKey:string};
 /** 通知渠道；未配置时写入 DATA_DIR/outbox，开发与测试不需要外部服务。 */
 export type SmtpSettings = {host:string;port:number;secure:boolean;user?:string;pass?:string;from:string};
 export type SmsSettings = {provider:'aliyun';accessKeyId:string;accessKeySecret:string;signName:string;templateCode:string;endpoint?:string};
-export type Config = {production:boolean;host:string;port:number;origin:string;learnerOrigin?:string;mobileOrigin?:string;allowedOrigins?:string[];dataDir:string;databaseUrl?:string;adminEmail:string;adminPassword?:string;sessionHours:number;openmaicUrl?:string;bridgeSecret?:string;aiEncryptionKey?:string;aiRequestTimeoutMs?:number;s3?:S3Settings;platformTts?:PlatformTts;platformAsr?:PlatformAsr;smtp?:SmtpSettings;sms?:SmsSettings;publicUrl?:string;
+export type Config = {production:boolean;host:string;port:number;origin:string;learnerOrigin?:string;mobileOrigin?:string;allowedOrigins?:string[];dataDir:string;databaseUrl?:string;adminEmail:string;adminPassword?:string;sessionHours:number;openmaicUrl?:string;bridgeSecret?:string;aiEncryptionKey?:string;aiRequestTimeoutMs?:number;s3?:S3Settings;platformTts?:PlatformTts;platformAsr?:PlatformAsr;platformLlm?:PlatformLlm;smtp?:SmtpSettings;sms?:SmsSettings;publicUrl?:string;
  /** 反向代理层数信任：只有确实位于 nginx/网关之后才可开启，否则伪造 X-Forwarded-For 就能绕过限流。 */
  trustProxy?:boolean;
  /** 就绪/指标接口的共享令牌；未配置时只允许私有网段直连。 */
@@ -55,6 +56,7 @@ export function readConfig():Config {
   config.s3=readS3();
   config.platformTts=readPlatformTts(production);
   config.platformAsr=readPlatformAsr(production);
+  config.platformLlm=readPlatformLlm(production);
   config.smtp=readSmtp();
   config.sms=readSms(production);
   config.requirePasswordChange = (process.env.REQUIRE_PASSWORD_CHANGE ? ['1','true','yes'].includes(process.env.REQUIRE_PASSWORD_CHANGE.toLowerCase()) : production);
@@ -98,6 +100,12 @@ function readPlatformAsr(production:boolean):PlatformAsr|undefined {
   if(!baseUrl||!model||!apiKey)return undefined;
   if(production&&!baseUrl.startsWith('https://'))throw new Error('Production requires HTTPS PLATFORM_ASR_BASE_URL');
   return {baseUrl,model,language:process.env.PLATFORM_ASR_LANGUAGE?.trim()||'zh',apiKey};
+}
+function readPlatformLlm(production:boolean):PlatformLlm|undefined {
+  const baseUrl=process.env.PLATFORM_LLM_BASE_URL?.trim(),model=process.env.PLATFORM_LLM_MODEL?.trim(),apiKey=process.env.PLATFORM_LLM_API_KEY?.trim();
+  if(!baseUrl||!model||!apiKey)return undefined;
+  if(production&&!baseUrl.startsWith('https://'))throw new Error('Production requires HTTPS PLATFORM_LLM_BASE_URL');
+  return {baseUrl,model,apiKey};
 }
 function readSmtp():SmtpSettings|undefined {
   const host=process.env.SMTP_HOST?.trim(),from=process.env.SMTP_FROM?.trim();

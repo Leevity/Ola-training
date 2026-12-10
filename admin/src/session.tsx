@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Building2, GraduationCap, Loader2, LogIn, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Building2, Eye, EyeOff, KeyRound, Loader2, LogIn, RefreshCw, ShieldCheck } from 'lucide-react';
 import * as api from './api';
 import type { Identity, Snapshot } from './api';
 import {
@@ -154,6 +154,7 @@ function LoginForm({
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState('');
   const [busy, setBusy] = useState(false);
@@ -209,6 +210,7 @@ function LoginForm({
                 maxLength={20}
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
+                placeholder="请输入 6 位验证码或恢复码"
               />
             </label>
           ) : (
@@ -220,19 +222,31 @@ function LoginForm({
                   autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  placeholder="请输入企业账号邮箱"
                   required
                 />
               </label>
               <label className="field">
                 <span>登录密码</span>
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  maxLength={128}
-                />
+                <div className="password-field">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="请输入登录密码"
+                    required
+                    maxLength={128}
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                    onClick={() => setShowPassword((v) => !v)}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </label>
             </>
           )}
@@ -264,16 +278,16 @@ function LoginForm({
             返回重新输入密码
           </button>
         ) : (
-          <>
-            <button className="text-button" onClick={onForgot}>
-              <GraduationCap size={14} />
+          <div className="login-links">
+            <button type="button" className="text-button" onClick={onForgot}>
+              <KeyRound size={14} />
               忘记密码
             </button>
-            <button className="text-button" onClick={() => void onRetry()}>
+            <button type="button" className="text-button" onClick={() => void onRetry()}>
               <RefreshCw size={14} />
               重新连接服务
             </button>
-          </>
+          </div>
         )}
       </div>
       <footer>ola-training · 统一身份与企业工作空间</footer>

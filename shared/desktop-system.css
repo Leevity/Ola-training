@@ -2,7 +2,7 @@
 .brand-symbol {
   font-weight: 800;
   font-size: 12px;
-  border-radius: 10px 10px 10px 2px;
+  border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 2px;
 }
 .workspace-tabs {
   display: flex;
@@ -27,7 +27,7 @@
 }
 .soft-icon.green {
   color: #209d72;
-  background: #e6f7ef;
+  background: var(--success-soft);
 }
 .soft-icon.violet {
   color: #756ce5;
@@ -155,7 +155,7 @@
   height: 44px;
   background: var(--brand-soft);
   color: var(--brand);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 .report-metrics p {
   font-size: 13px;
@@ -407,3 +407,93 @@
 .workspace .course-grid>.course-card:only-child .course-card-body{align-self:center;padding:24px}
 .workspace .resume-panel>img{width:48%;height:calc(100% - 38px);max-width:none;right:0;bottom:38px;object-fit:cover;object-position:right;mask-image:linear-gradient(90deg,transparent,#000 32%);opacity:.45;pointer-events:none}
 .workspace .task-main p.task-activity-hint{color:var(--brand-strong);font-size:13px;line-height:1.6;margin-top:8px}
+
+/* Design System 2.0: 现代 SaaS 层次感、毛玻璃顶栏、卡片微阴影与交互动效 */
+.workspace .topbar,
+.main-shell .topbar {
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-xs);
+}
+.report-metrics > section,
+.ability-summary,
+.evaluation-row,
+.profile-groups .profile-menu {
+  box-shadow: var(--shadow-xs);
+  transition:
+    box-shadow 0.2s var(--ease-out),
+    border-color 0.2s var(--ease-out),
+    transform 0.2s var(--ease-out);
+}
+.report-metrics > section:hover,
+.evaluation-row:hover {
+  box-shadow: var(--shadow-sm);
+  border-color: var(--brand-line);
+}
+.report-metrics strong,
+.ability-summary strong,
+.stat > strong,
+.report-summary strong,
+.list-summary strong {
+  font-variant-numeric: tabular-nums;
+}
+.workspace .resume-panel {
+  background: linear-gradient(135deg, var(--brand-soft) 0%, var(--brand-tint) 58%, var(--surface) 100%);
+  border: 1px solid var(--brand-line);
+  box-shadow: var(--shadow-sm);
+}
+.workspace .course-card {
+  box-shadow: var(--shadow-xs);
+  transition:
+    transform 0.22s var(--ease-out),
+    box-shadow 0.22s var(--ease-out),
+    border-color 0.22s var(--ease-out);
+}
+.workspace .course-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--brand-line);
+}
+.workspace .course-card .card-picture img {
+  transition: transform 0.35s var(--ease-out);
+}
+.workspace .course-card:hover .card-picture img {
+  transform: scale(1.03);
+}
+.editor-workspace > header {
+  box-shadow: var(--shadow-xs);
+  position: relative;
+  z-index: 4;
+}
+.editor-workspace > footer {
+  box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.04);
+  position: relative;
+  z-index: 4;
+}
+.ai-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 2em;
+  background: var(--ai-surface);
+  border: 1px solid var(--brand-line);
+  color: var(--brand-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+@keyframes ola-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+.ola-skeleton {
+  background: linear-gradient(90deg, var(--divider) 25%, var(--surface-subtle) 50%, var(--divider) 75%);
+  background-size: 200% 100%;
+  animation: ola-shimmer 1.5s infinite linear;
+  border-radius: var(--radius-sm);
+}

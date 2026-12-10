@@ -1,10 +1,22 @@
 import { useState } from 'react';
-import { ArrowRight, Check, Copy, KeyRound, Loader2, LogOut, MailCheck, ShieldCheck } from 'lucide-react';
-import { useAuthSubmit, useCopy, useLoadInfo } from '@ola/classroom-ui/auth-form';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  KeyRound,
+  Loader2,
+  LogOut,
+  MailCheck,
+  Search,
+  Send,
+  ShieldCheck,
+} from 'lucide-react';
+import { TotpQrCode, useAuthSubmit, useCopy, useLoadInfo } from '@ola/classroom-ui/auth-form';
 import {
   AUTH_COPY as COPY,
   currentPasswordField,
   emailField,
+  extractInviteToken,
   newPasswordField,
   oneTimeCodeField,
   validateNewPassword,
@@ -295,6 +307,7 @@ export function MfaBind({ onDone, onSignOut }: { onDone: () => void; onSignOut: 
       )}
       {secret && !codes.length && (
         <form onSubmit={confirm.submit}>
+          {otpauth && <TotpQrCode value={otpauth} />}
           <p className="notice" style={{ wordBreak: 'break-all', fontFamily: 'monospace' }}>
             {secret}
           </p>
@@ -343,12 +356,138 @@ export function MfaBind({ onDone, onSignOut }: { onDone: () => void; onSignOut: 
 
 /**
  * 没有可用组织时的落地页：个人账号还没入组，或所属组织已被停用/解散。
- * 收口前这里是一个空的「切换企业」下拉框，用户只能看到学习数据出不来。
+ * 未入组时支持直接在当前页搜索组织申请加入，或粘贴邀请链接立即加入；挂载时不主动发起任何网络请求。
  */
-export function NoOrganization({ user, onSignOut }: { user: { tenantId?: string }; onSignOut: () => void }) {
+export function NoOrganization({
+  user,
+  onSignOut,
+  onJoined,
+}: {
+  user: { tenantId?: string };
+  onSignOut: () => void;
+  onJoined?: () => void;
+}) {
   const copy = orgAccessCopy(user);
+  const [query, setQuery] = useState('');
+  const [orgs, setOrgs] = useState<api.PublicOrg[] | null>(null);
+  const [note, setNote] = useState('');
+  const [inviteRaw, setInviteRaw] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+  const searchForm = useAuthSubmit({
+    validate: () => (query.trim() ? '' : '请输入组织编号或名称'),
+    run: async () => {
+      setStatusMsg('');
+      setOrgs((await api.searchOrganizations(query.trim())).items);
+    },
+  });
+  const inviteForm = useAuthSubmit({
+    validate: () => (extractInviteToken(inviteRaw) ? '' : '请粘贴有效的组织邀请链接或令牌'),
+    run: async () => {
+      const token = extractInviteToken(inviteRaw)!;
+      const result = await api.acceptOrgInvitation(token);
+      await api.request('/auth/switch-tenant', 'POST', { tenantId: result.orgId });
+    },
+    onDone: onJoined,
+  });
+  const [applyingId, setApplyingId] = useState('');
+  const [applyError, setApplyError] = useState('');
+  const applyToOrg = async (orgId: string, orgName: string) => {
+    if (applyingId) return;
+    setApplyingId(orgId);
+    setApplyError('');
+    try {
+      await api.submitJoinRequest(orgId, note.trim() || '申请加入学习空间');
+      setStatusMsg(`已向「${orgName}」提交加入申请，管理员审核通过后刷新即可进入。`);
+    } catch (e) {
+      setApplyError(e instanceof Error ? e.message : '提交申请失败');
+    } finally {
+      setApplyingId('');
+    }
+  };
+  const error = searchForm.error || inviteForm.error || applyError;
   return (
     <Gate eyebrow="学习空间" title={copy.title} description={copy.hint}>
+      {!user.tenantId && (
+        <div style={{ display: 'grid', gap: 14, marginBottom: 16 }}>
+          <form onSubmit={searchForm.submit}>
+            <Field label="按编号或名称搜索组织（例如 OLA-0001）">
+              <input
+                aria-label="搜索组织"
+                placeholder="输入组织编号或名称"
+                maxLength={100}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </Field>
+            <button type="submit" className="btn full" disabled={searchForm.busy}>
+              {searchForm.busy ? <Loader2 className="spin" size={17} /> : <Search size={17} />}
+              搜索组织
+            </button>
+          </form>
+          {orgs !== null &&
+            (orgs.length ? (
+              <div style={{ display: 'grid', gap: 8 }}>
+                <Field label="申请说明（选填）">
+                  <input
+                    maxLength={200}
+                    placeholder="例如：销售一部新员工入职培训"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                </Field>
+                {orgs.map((org) => (
+                  <div
+                    key={org.id}
+                    className="notice"
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <div>
+                      <strong>{org.name}</strong>
+                      <small style={{ display: 'block' }}>{org.code}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={Boolean(applyingId)}
+                      onClick={() => void applyToOrg(org.id, org.name)}
+                    >
+                      <Send size={15} />
+                      {applyingId === org.id ? '提交中…' : '申请加入'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="notice">未找到匹配的组织，请核对组织编号后重试。</p>
+            ))}
+          <form onSubmit={inviteForm.submit}>
+            <Field label="已有邀请链接？直接粘贴加入">
+              <input
+                aria-label="邀请链接"
+                placeholder="粘贴 #/invite?token=... 链接"
+                maxLength={500}
+                value={inviteRaw}
+                onChange={(e) => setInviteRaw(e.target.value)}
+              />
+            </Field>
+            <button type="submit" className="btn full" disabled={inviteForm.busy}>
+              {inviteForm.busy ? <Loader2 className="spin" size={17} /> : <Check size={17} />}
+              接受邀请并进入
+            </button>
+          </form>
+        </div>
+      )}
+      {statusMsg && (
+        <p role="status" className="notice">
+          {statusMsg}
+        </p>
+      )}
+      {error && <ErrorNote message={error} />}
       <button className="btn primary full" onClick={onSignOut}>
         <LogOut size={18} />
         {copy.action}

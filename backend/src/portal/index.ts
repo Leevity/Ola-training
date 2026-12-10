@@ -8,5 +8,5 @@ export { filterAssistantResult, requireActor } from './helpers.ts';
 
 export async function registerPortal(app: FastifyInstance, db: Database, config: Config) {
   await registerPortalSocial(app, db, config);
-  await registerPortalAssistant(app, db);
+  await registerPortalAssistant(app, db, config);
 }

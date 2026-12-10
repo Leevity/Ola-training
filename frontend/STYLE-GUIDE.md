@@ -41,16 +41,16 @@ H5 原有主页面组件位于 `src/restored-pages.tsx`，详情与流程拆分�
 
 | 用途 | 标准 |
 | --- | --- |
-| 品牌主色 | `--brand` `#246bfe`；按压 `--brand-strong` `#1758d8`；浅蓝底 `--brand-soft` `#eaf2ff` |
+| 品牌主色 | `--brand` `#246bfe`；按压 `--brand-strong` `#1758d8`；浅蓝底 `--brand-soft` `#eaf2ff`；极浅蓝底 `--brand-tint` `#f0f5ff`；高亮浅蓝底 `--brand-pale` `#dcecff` |
 | 品牌描边 | 浅底上的边框 `--brand-line` `#c8dcff`；聚焦／强调 `--brand-line-strong` `#aac8ff`；投影色 `--brand-ring` `#246bfe20` |
 | 主文字 | `--ink` `#172238`；深色底上的文字 `--inverse` `#ffffff` |
-| 次要文字 | `--muted` `#5f6f86`；低强调 `--faint` `#63738a`；面板内次级说明 `--note` `#718098`；占位／禁用 `--placeholder` `#9aa7b6`。低强调正文保持白底至少 4.5:1 对比度，原 `#8b97a8` 仅可用于非文字装饰或禁用状态 |
-| 页面画布 | `--canvas` `#f4f6fa`；内容卡片 `--surface` `#ffffff`；微蓝卡片底 `--surface-tint` `#f7faff`；分隔面 `--divider` `#eef1f5` |
-| 分隔与边框 | `--line` `#e5eaf1`；深色遮罩 `--ink-scrim` `#17223866` |
-| 状态 | `--success` `#16865b`；`--warning` `#a56109`；`--danger` `#c73838`；危险浅底 `--danger-soft` `#fff1f0` |
-| 页面标题 | 25 px（`--page-title`），粗体；详情栏标题 17 px |
-| 区块标题 | 19 px（`--section-title`）；课程卡标题 16 px（`--card-title`）；正文 14 px（`--body`）；元信息至少 12 px（`--meta`） |
-| 圆角 | 常规卡片 12 px（`--radius`，唯一被门禁自动接走的一档），按钮 9 px（写在本文但令牌表里还没登记，登记成 `--radius-button` 只会进尺度而不会被自动套用）；圆角与阴影要克制 |
+| 次要文字 | `--muted` `#5f6f86`；低强调 `--faint` `#63738a`；面板内次级说明 `--note` `#718098`；辅助元信息 `--caption` `#8293a8`；占位／禁用 `--placeholder` `#9aa7b6`。低强调正文保持白底至少 4.5:1 对比度 |
+| 页面画布 | `--canvas` `#f4f6fa`；内容卡片 `--surface` `#ffffff`；次级表头底 `--surface-subtle` `#f8fafc`；微蓝卡片底 `--surface-tint` `#f7faff`；浅冷灰面板底 `--surface-soft` `#f0f4f9`；分隔面 `--divider` `#eef1f5` |
+| 分隔与边框 | `--line` `#e5eaf1`；略深分割线 `--line-strong` `#e1e8f1`；深色遮罩 `--ink-scrim` `#17223866` |
+| 状态 | `--success` `#16865b` / `--success-soft` `#e6f7ef`；`--warning` `#a56109` / `--warning-soft` `#fff5e7`；`--danger` `#c73838` / `--danger-soft` `#fff1f0` |
+| 页面标题 | 25 px（`--page-title`），粗体；一级指标/弹窗标题 20 px（`--text-xl`）；详情栏标题 17 px（`--text-lg`） |
+| 区块标题 | 19 px（`--section-title`）；课程卡标题 16 px（`--card-title`）；正文 14 px（`--body`）；次级正文/表单 13 px（`--text-sm`）；元信息至少 12 px（`--meta`） |
+| 圆角 | 档位圆角自动接入：`--radius-sm` 8 px、`--radius-md` 10 px、`--radius` 12 px（常规卡片）、`--radius-lg` 14 px、`--radius-xl` 18 px；按钮圆角 `--radius-button` 9 px（仅纳入尺度不自动宣称部件）；圆角与阴影要克制 |
 | 页面水平留白 | 16 px，首页、课程和任务使用同一内容边线 |
 | 最小点击区域 | 高度 44 px（`--tap`），特别是搜索、底栏和固定操作按钮 |
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+export { TotpQrCode, encodeQrMatrix } from './qr-svg';
 
 export type AuthSubmitState = {
   busy: boolean;

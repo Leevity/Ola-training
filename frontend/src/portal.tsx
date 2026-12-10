@@ -218,7 +218,13 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     );
   // 没有可用组织时不要进入学习空间：账号设置里的切换器会是空的，看不出问题出在哪。
   if (!canEnterWorkspace(session.tenants))
-    return <MobileNoOrganization user={session.user} onSignOut={() => void signOut()} />;
+    return (
+      <MobileNoOrganization
+        user={session.user}
+        onSignOut={() => void signOut()}
+        onJoined={() => void connect()}
+      />
+    );
   if (!data)
     return (
       <div className="app-shell">
@@ -279,6 +285,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
 function Login({ onLogin, onForgot }: { onLogin: () => Promise<void>; onForgot: () => void }) {
   const [email, setEmail] = useState(''),
     [password, setPassword] = useState(''),
+    [showPassword, setShowPassword] = useState(false),
     [challenge, setChallenge] = useState(''),
     [code, setCode] = useState(''),
     [busy, setBusy] = useState(false),
@@ -327,6 +334,7 @@ function Login({ onLogin, onForgot }: { onLogin: () => Promise<void>; onForgot: 
             autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            placeholder="请输入登录邮箱"
           />
         </label>
         {challenge ? (
@@ -339,18 +347,30 @@ function Login({ onLogin, onForgot }: { onLogin: () => Promise<void>; onForgot: 
               maxLength={20}
               value={code}
               onChange={(e) => setCode(e.target.value)}
+              placeholder="请输入 6 位验证码"
             />
           </label>
         ) : (
           <label>
             密码
-            <input
-              required
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <div className="password-field">
+              <input
+                required
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="请输入登录密码"
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? '隐藏' : '显示'}
+              </button>
+            </div>
           </label>
         )}
         {error && <ErrorState message={error} />}

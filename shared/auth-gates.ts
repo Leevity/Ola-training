@@ -32,6 +32,24 @@ export function parseAuthLink(hash: string): AuthLink | null {
   return null;
 }
 
+/** 从完整邀请链接、Hash 片段或纯 64 位十六进制字符串提取组织邀请令牌。 */
+export function extractInviteToken(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (LINK_TOKEN.test(trimmed)) return trimmed;
+  const hashIndex = trimmed.indexOf('#');
+  if (hashIndex >= 0) {
+    const parsed = parseAuthLink(trimmed.slice(hashIndex));
+    return parsed?.kind === 'invite' ? parsed.token : null;
+  }
+  if (trimmed.includes('reset-password')) return null;
+  const queryIndex = trimmed.indexOf('?');
+  if (queryIndex >= 0) {
+    const token = new URLSearchParams(trimmed.slice(queryIndex + 1)).get('token') || '';
+    if (LINK_TOKEN.test(token)) return token;
+  }
+  return null;
+}
+
 /** 新密码的两条判定：一致性与长度。返回空串表示通过。 */
 export function validateNewPassword(password: string, confirm: string): string {
   if (password !== confirm) return AUTH_COPY.password.mismatch;

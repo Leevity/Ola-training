@@ -70,6 +70,13 @@ export async function acceptInvite(token: string, password: string) {
   transport.csrf = r.csrf;
   return r;
 }
+export type PublicOrg = { id: string; name: string; code: string; shortName: string; industry: string };
+export const searchOrganizations = (query: string) =>
+  request<{ items: PublicOrg[] }>(`/organizations/search?query=${encodeURIComponent(query)}`);
+export const submitJoinRequest = (orgId: string, message: string) =>
+  request<{ id: string }>('/org-join-requests', 'POST', { orgId, message });
+export const acceptOrgInvitation = (token: string) =>
+  request<{ ok: boolean; orgId: string }>(`/org-invitations/${encodeURIComponent(token)}/accept`, 'POST', {});
 export async function changePassword(currentPassword: string, password: string) {
   await request('/auth/password', 'POST', { currentPassword, password });
   transport.clear();

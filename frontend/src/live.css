@@ -25,7 +25,7 @@
   margin: 16px;
   padding: 14px;
   background: var(--danger-soft);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: #b42323;
   font-size: 14px;
 }
@@ -41,7 +41,7 @@
   background: #172238ee;
   color: var(--inverse);
   padding: 12px 18px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   z-index: 1000;
   font-size: 14px;
 }
@@ -65,7 +65,7 @@
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font: inherit;
 }
 .mobile-form textarea {
@@ -75,26 +75,117 @@
   align-self: flex-start;
 }
 .mobile-login {
-  padding: 52px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 36px 20px 44px;
   min-height: 100dvh;
+  background:
+    radial-gradient(circle at 18% 14%, rgba(36, 107, 254, 0.1), transparent 46%),
+    radial-gradient(circle at 84% 86%, rgba(124, 92, 255, 0.08), transparent 48%),
+    var(--canvas);
 }
 .mobile-login .brand {
-  margin-bottom: 44px;
+  justify-content: center;
+  margin-bottom: 24px;
 }
 .mobile-login > h1 {
-  font-size: 25px;
-  margin-bottom: 12px;
+  font-size: var(--page-title);
+  text-align: center;
+  color: var(--ink);
+  letter-spacing: -0.4px;
+  margin-bottom: 8px;
 }
 .mobile-login > p {
   color: var(--muted);
-  font-size: 14px;
-  margin-bottom: 28px;
+  font-size: var(--text-sm);
+  text-align: center;
+  margin-bottom: 24px;
 }
 .mobile-login .mobile-form {
-  margin-bottom: 24px;
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  padding: 24px 20px 20px;
+  box-shadow: var(--shadow-md);
+  margin-bottom: 20px;
+}
+.mobile-login .mobile-form::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--ai-gradient);
+}
+.mobile-login .mobile-form label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.mobile-login .mobile-form input {
+  min-height: 46px;
+  border-radius: var(--radius-md);
+  border-color: var(--line-strong);
+  background: var(--surface-subtle);
+  padding: 11px 14px;
+  transition:
+    border-color 0.16s var(--ease-out),
+    box-shadow 0.16s var(--ease-out),
+    background 0.16s var(--ease-out);
+}
+.mobile-login .mobile-form input:focus {
+  background: var(--surface);
+  border-color: var(--brand);
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+.mobile-login .mobile-form input::placeholder {
+  color: var(--placeholder);
+  font-weight: 400;
+}
+.mobile-login .password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.mobile-login .password-field input {
+  padding-right: 54px;
+}
+.mobile-login .password-toggle {
+  position: absolute;
+  right: 8px;
+  align-self: center;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--brand);
+  font-size: var(--meta);
+  font-weight: 600;
+}
+.mobile-login .password-toggle:active {
+  background: var(--brand-soft);
 }
 .mobile-login .mobile-form .primary-button {
   width: 100%;
+  min-height: 46px;
+  border-radius: var(--radius-md);
+  background: var(--brand-gradient);
+  box-shadow: var(--shadow-brand);
+  font-size: var(--body);
+  font-weight: 600;
+}
+.mobile-login .mobile-form .text-action {
+  align-self: center;
+  font-size: var(--text-sm);
+}
+.mobile-login > .muted {
+  color: var(--note);
+  font-size: var(--meta);
+  margin-bottom: 0;
 }
 .mobile-tabs {
   display: flex;
@@ -106,7 +197,7 @@
   min-height: 44px;
   flex: 1;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--canvas);
   color: var(--muted);
   font-size: 14px;
@@ -174,7 +265,7 @@
 }
 .mobile-dialog {
   background: var(--surface);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   padding: 24px;
   max-width: 390px;
 }
@@ -369,7 +460,7 @@
   width: 24px;
   height: 24px;
   border-radius: 5px;
-  background: #f0f4f9;
+  background: var(--surface-soft);
   color: #6782a7;
   font-size: 12px;
   font-weight: 700;

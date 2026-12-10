@@ -26,6 +26,8 @@ export type Organization = Org & {
 
 export type AccountProfile = {
   user: { id: string; email: string; name: string; platformAdmin: boolean };
+  csrf?: string;
+  session?: { tenantId: string; memberId: string };
   organizations: Organization[];
   applications: (OrgApplication & { code: string | null; reviewedAt: string | null })[];
   joinRequests: (JoinRequest & { orgName: string; reviewedAt: string | null })[];
@@ -225,17 +227,7 @@ export type OrgKnowledgeRow = {
 
 export type OrgKnowledgeCategory = { name: string; files: number; ready: number };
 
-export type OrgCourseRow = {
-  id: string;
-  title: string;
-  summary: string;
-  kind: 'learn' | 'train' | 'exam';
-  category: string;
-  status: 'draft' | 'published' | 'archived';
-  version: number;
-  updatedAt: string;
-  lessons: { id: string; title: string; format: '文档' | '视频链接' | 'AI课堂'; content: string }[];
-};
+export type OrgCourseRow = import('./domain').Course;
 
 export type OrgQuestion = {
   id: string;
@@ -279,9 +271,26 @@ export const renameOrgFile = (orgId: string, id: string, input: { name: string; 
   call<OrgKnowledgeRow>(`${org(orgId)}/knowledge/${encodeURIComponent(id)}`, 'PUT', input);
 export const setOrgFileArchived = (orgId: string, id: string, archived: boolean) =>
   call(`${org(orgId)}/knowledge/${encodeURIComponent(id)}/${archived ? 'archive' : 'restore'}`, 'POST', {});
-export const orgCourses = (orgId: string) => call<{ items: OrgCourseRow[] }>(`${org(orgId)}/courses`);
+export const orgCourses = (orgId: string) =>
+  call<{ items: import('./domain').Course[] }>(`${org(orgId)}/courses`);
 export const orgCourse = (orgId: string, id: string) =>
-  call<OrgCourseRow>(`${org(orgId)}/courses/${encodeURIComponent(id)}`);
+  call<import('./domain').Course>(`${org(orgId)}/courses/${encodeURIComponent(id)}`);
+export const saveOrgCourse = (
+  orgId: string,
+  course: import('./domain').Course & { publish?: boolean },
+  create: boolean,
+) =>
+  call<import('./domain').Course>(
+    `${org(orgId)}/courses${create ? '' : '/' + encodeURIComponent(course.id)}`,
+    create ? 'POST' : 'PUT',
+    course,
+  );
+export const importOrgStarterPack = (orgId: string) =>
+  call<{ imported: boolean; courses: number; questions: number; knowledge: number }>(
+    `${org(orgId)}/starter-pack`,
+    'POST',
+    {},
+  );
 export const setOrgCourseArchived = (orgId: string, id: string, archived: boolean) =>
   call(`${org(orgId)}/courses/${encodeURIComponent(id)}/${archived ? 'archive' : 'restore'}`, 'POST', {});
 export const orgCourseCategories = (orgId: string) =>
@@ -293,6 +302,29 @@ export const saveOrgQuestion = (orgId: string, question: OrgQuestion, create: bo
     `${org(orgId)}/questions${create ? '' : '/' + encodeURIComponent(question.id)}`,
     create ? 'POST' : 'PUT',
     question,
+  );
+export const batchSaveOrgQuestions = (orgId: string, courseId: string, questions: OrgQuestion[]) =>
+  call<{ saved: number; items: OrgQuestion[] }>(
+    `${org(orgId)}/courses/${encodeURIComponent(courseId)}/questions/batch`,
+    'POST',
+    { questions },
+  );
+export const generateOrgQuestions = (
+  orgId: string,
+  courseId: string,
+  input: {
+    knowledgeIds: string[];
+    singleCount: number;
+    multipleCount: number;
+    booleanCount: number;
+    textCount: number;
+    requirement?: string;
+  },
+) =>
+  call<{ model: string; items: OrgQuestion[] }>(
+    `${org(orgId)}/courses/${encodeURIComponent(courseId)}/questions/generate`,
+    'POST',
+    input,
   );
 export const orgMemberGroups = (orgId: string) =>
   call<{ items: OrgMemberGroup[]; total: number }>(`${org(orgId)}/member-groups`);

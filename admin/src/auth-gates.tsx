@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Building2, Check, Copy, KeyRound, Loader2, LogOut, MailCheck, ShieldCheck } from 'lucide-react';
-import { useAuthSubmit, useCopy, useLoadInfo } from '@ola/classroom-ui/auth-form';
+import { TotpQrCode, useAuthSubmit, useCopy, useLoadInfo } from '@ola/classroom-ui/auth-form';
 import {
   AUTH_COPY as COPY,
   currentPasswordField,
@@ -139,6 +139,7 @@ export function MfaEnrollGate({ onDone, onSignOut }: { onDone: () => void; onSig
         </button>
       ) : (
         <>
+          {otpauth && <TotpQrCode value={otpauth} />}
           <div className="notice">
             <strong>{COPY.mfa.secretLabel}</strong>
             <p style={{ wordBreak: 'break-all', fontFamily: 'monospace' }}>{secret}</p>

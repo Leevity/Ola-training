@@ -77,7 +77,7 @@ export async function registerTrainingReplies(app: FastifyInstance, db: Database
     const conversation = history
       .map((m) => `${m.speaker === 'ai' ? '客户' : '学员'}：${m.transcript || m.text}`)
       .join('\n');
-    const provider = await loadProvider(db, config, a.tenantId);
+    const provider = await loadProvider(db, config, a.tenantId, 'training_chat');
     const text = await callModel(
       config,
       provider,
@@ -182,7 +182,7 @@ export async function registerTrainingReplies(app: FastifyInstance, db: Database
       ? Math.round((confidences.reduce((s, v) => s + v, 0) / confidences.length) * 100)
       : null;
 
-    const provider = await loadProvider(db, config, a.tenantId);
+    const provider = await loadProvider(db, config, a.tenantId, 'evaluation');
     const rubricPrompt = [
       '你是企业培训的评分教师。请按评价标准为学员的表达打分。',
       `角色：${course.role || '客户'}`,

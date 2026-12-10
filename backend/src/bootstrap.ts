@@ -78,6 +78,7 @@ export async function initialize(db: Database, config: Config, options: Initiali
       '013_organizations.sql',
       '014_curriculum.sql',
       '015_ai_generation.sql',
+      '016_model_router.sql',
     ].map((name) => readFile(new URL('../migrations/' + name, import.meta.url), 'utf8')),
   );
   await db.transaction(async (tx) => {

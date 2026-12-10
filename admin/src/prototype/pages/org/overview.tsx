@@ -1,5 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Check, ClipboardCheck, ClipboardList, CornerUpLeft, NotebookText, UserPlus } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Check,
+  ClipboardCheck,
+  ClipboardList,
+  CornerUpLeft,
+  NotebookText,
+  Sparkles,
+  UserPlus,
+} from 'lucide-react';
 import * as portal from '../../../portal-api';
 import type { OrgOverview, OrgProfile } from '../../../portal-api';
 import { Empty, PageTitle, displayDate } from '../../../ui';
@@ -21,12 +29,34 @@ export function OrgDashboard({
 }) {
   const notify = useNotify();
   const [stats, setStats] = useState<OrgOverview | null>(null);
-  useEffect(() => {
+  const [seeding, setSeeding] = useState(false);
+  const reload = useCallback(() => {
     void portal
       .orgOverview(org.id)
       .then(setStats)
       .catch((e: Error) => notify(e.message, true));
   }, [org.id, notify]);
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const importStarter = async () => {
+    if (seeding) return;
+    setSeeding(true);
+    try {
+      const res = await portal.importOrgStarterPack(org.id);
+      notify(
+        res.imported
+          ? `已导入 ${res.courses} 门示例课程（学/训/考）与 ${res.knowledge} 份标准知识手册`
+          : '示例课程包已存在，可在课程库直接查看',
+      );
+      reload();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '导入示例课程包失败', true);
+    } finally {
+      setSeeding(false);
+    }
+  };
 
   const number = (value: number | undefined) => (value === undefined ? '…' : String(value));
   return (
@@ -36,6 +66,12 @@ export function OrgDashboard({
           <CornerUpLeft size={17} />
           返回个人空间
         </a>
+        {stats?.courses === 0 && role !== 'member' && org.status === 'active' && (
+          <button type="button" className="button" disabled={seeding} onClick={() => void importStarter()}>
+            <Sparkles size={17} />
+            {seeding ? '正在导入…' : '一键导入示例课程包'}
+          </button>
+        )}
         <button type="button" className="button primary" onClick={() => go(orgHref(org.id, 'courses/list'))}>
           <NotebookText size={17} />
           维护课程

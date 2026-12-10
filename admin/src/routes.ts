@@ -144,7 +144,8 @@ function parseOrgPage(segments: string[]): OrgPage {
 
 export function parseRoute(hash: string): Route {
   const raw = hash.replace(/^#/, '');
-  if (!raw || !raw.startsWith('/')) return { kind: 'legacy', page: raw || 'overview' };
+  if (!raw) return { kind: 'account', page: 'overview' };
+  if (!raw.startsWith('/')) return { kind: 'legacy', page: raw };
   const [pathname] = raw.split('?');
   const segments = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (segments[0] === 'register') return { kind: 'register' };

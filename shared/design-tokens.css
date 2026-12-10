@@ -3,39 +3,66 @@
   --brand: #246bfe;
   --brand-strong: #1758d8;
   --brand-soft: #eaf2ff;
+  --brand-tint: #f0f5ff;
+  --brand-pale: #dcecff;
   /* 品牌蓝的描边两级：浅底上的边框，和聚焦／强调时的边框。都是快照里已在用的值，不是新配色。 */
   --brand-line: #c8dcff;
   --brand-line-strong: #aac8ff;
   --ink: #172238;
   --muted: #5f6f86;
   --faint: #63738a;
-  /* 正文之下还有两级说明文字：面板里的次级说明（--note），和占位／禁用态（--placeholder）。 */
+  /* 正文之下还有三级说明文字：面板里的次级说明（--note）、辅助元信息（--caption），和占位／禁用态（--placeholder）。 */
   --note: #718098;
+  --caption: #8293a8;
   --placeholder: #9aa7b6;
   --inverse: #ffffff;
   --canvas: #f4f6fa;
   --surface: #ffffff;
-  /* 面板里的两层底色：微蓝的卡片底，和比画布更浅一档的分隔面。 */
+  /* 面板里的四层底色：次级灰白表头底、微蓝卡片底、浅冷灰面板底，和分隔面。 */
+  --surface-subtle: #f8fafc;
   --surface-tint: #f7faff;
+  --surface-soft: #f0f4f9;
   --divider: #eef1f5;
   --line: #e5eaf1;
+  --line-strong: #e1e8f1;
   --success: #16865b;
+  --success-soft: #e6f7ef;
   --warning: #a56109;
+  --warning-soft: #fff5e7;
   --danger: #c73838;
   --danger-soft: #fff1f0;
   /* 带透明度的两枚：深色遮罩底与品牌蓝的投影色。alpha 值只做等值接入，不做近似合并。 */
   --ink-scrim: #17223866;
   --brand-ring: #246bfe20;
-  /* 尺寸这一轨的现况：只有 --radius 是「令牌名就是这条属性」的，门禁因此敢把 border-radius: 12px
-     自动接成 var(--radius)（等值、零像素）。--page-title／--body／--meta 这些名字指的是角色而不是
-     属性，端上 497 处字号的值撞上它们也证不了「这行就是正文」，所以留在原地；--tap 同理（min-height
-     不指点按区）。间距连尺度都还没定：令牌表里一枚 --space-* 都没有。三档的理由与实测数据在
-     scripts/design-tokens.mjs 的文件头，跑 pnpm run design-tokens:sizes 看数据包。 */
+  /* 现代 SaaS 视觉层次：柔和多层阴影、毛玻璃表面、焦点光环、AI 渐变点缀与统一缓动曲线。 */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 1px rgba(15, 23, 42, 0.02);
+  --shadow-sm: 0 2px 8px -2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.03);
+  --shadow-md: 0 10px 28px -8px rgba(15, 23, 42, 0.1), 0 4px 10px -4px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 24px 60px -16px rgba(15, 23, 42, 0.18), 0 8px 20px -8px rgba(15, 23, 42, 0.06);
+  --shadow-brand: 0 4px 14px -2px rgba(36, 107, 254, 0.32), 0 1px 2px rgba(36, 107, 254, 0.18);
+  --focus-ring: 0 0 0 3px rgba(36, 107, 254, 0.16);
+  --glass-bg: rgba(255, 255, 255, 0.84);
+  --brand-gradient: linear-gradient(135deg, #246bfe 0%, #3b7bff 100%);
+  --brand-gradient-hover: linear-gradient(135deg, #1b5ef0 0%, #246bfe 100%);
+  --ai-gradient: linear-gradient(135deg, #246bfe 0%, #5b6cf9 55%, #7c5cff 100%);
+  --ai-surface: linear-gradient(135deg, rgba(36, 107, 254, 0.06) 0%, rgba(124, 92, 255, 0.07) 100%);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* 尺寸尺度：圆角档位名（--radius-sm / --radius-md / --radius / --radius-lg / --radius-xl）由门禁等值接入 var()，
+     部件名（--radius-button）与字号阶梯（--meta / --text-sm / --body / --card-title / --text-lg / --section-title / --text-xl / --page-title）
+     纳入尺度校验，避免盲目替换角色语义；跑 pnpm run design-tokens:sizes 可查看完整分布。 */
+  --radius-sm: 8px;
+  --radius-button: 9px;
+  --radius-md: 10px;
   --radius: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
   --page-title: 25px;
+  --text-xl: 20px;
   --section-title: 19px;
+  --text-lg: 17px;
   --card-title: 16px;
   --body: 14px;
+  --text-sm: 13px;
   --meta: 12px;
   --tap: 44px;
   --font-family:

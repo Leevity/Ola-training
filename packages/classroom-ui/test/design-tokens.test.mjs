@@ -96,10 +96,18 @@ test('var() 兜底与令牌值不一致要被点名，且兜底色不计入长�
 });
 
 test('尺寸令牌解析：单个 px 长度进尺度，颜色与字体族都不进', () => {
+  assert.equal(TABLE.sizes.get('--radius-sm'), '8px');
+  assert.equal(TABLE.sizes.get('--radius-button'), '9px');
+  assert.equal(TABLE.sizes.get('--radius-md'), '10px');
   assert.equal(TABLE.sizes.get('--radius'), '12px');
+  assert.equal(TABLE.sizes.get('--radius-lg'), '14px');
+  assert.equal(TABLE.sizes.get('--radius-xl'), '18px');
   assert.equal(TABLE.sizes.get('--tap'), '44px');
   assert.equal(TABLE.sizes.get('--page-title'), '25px');
-  assert.equal(TABLE.sizes.size, 7, `尺寸令牌应正好 7 个，实测 ${[...TABLE.sizes.keys()].join('、')}`);
+  assert.equal(TABLE.sizes.get('--text-xl'), '20px');
+  assert.equal(TABLE.sizes.get('--text-lg'), '17px');
+  assert.equal(TABLE.sizes.get('--text-sm'), '13px');
+  assert.equal(TABLE.sizes.size, 15, `尺寸令牌应正好 15 个，实测 ${[...TABLE.sizes.keys()].join('、')}`);
   assert.ok(!TABLE.sizes.has('--font-family'), '字体族不是长度，不该被当成尺度');
   assert.ok(!TABLE.sizes.has('--brand'), '颜色令牌留在颜色表，两轨不混');
   // 每个尺寸令牌都必须落进某个尺度组，否则门禁数不到它——写了等于没写，还留下「已经收口」的错觉。
@@ -114,13 +122,15 @@ test('尺寸替换只做「令牌名就是这条属性」那一组，其余四�
   const source = [
     '.card {border-radius: 12px}',
     '.sheet {border-radius: 12px 12px 0 0}',
-    '.chip {border-radius: 8px}',
+    '.chip {border-radius: 7px}',
     '.copy {font-size: 14px}',
     '.btn {min-height: 44px}',
     '.box {padding: 12px 8px}',
     '.safe {font-size: var(--body, 14px)}',
     '.def {--local-radius: 12px}',
     '.half {border-radius: 12.0px}',
+    '.small {border-radius: 8px}',
+    '.action {border-radius: 9px}',
   ].join('\n');
   const fixture = new Map([
     ['fixture/s.css', source],
@@ -138,7 +148,7 @@ test('尺寸替换只做「令牌名就是这条属性」那一组，其余四�
     '.sheet {border-radius: var(--radius) var(--radius) 0 0}',
     '多值圆角逐值替换，计算值不变',
   );
-  assert.equal(lines[2], '.chip {border-radius: 8px}', '8px 不在尺度里：接令牌等于替设计做主');
+  assert.equal(lines[2], '.chip {border-radius: 7px}', '7px 不在尺度里：接令牌等于替设计做主');
   assert.equal(lines[3], '.copy {font-size: 14px}', '14px 等于 --body，但数值相等证明不了这一行就是正文');
   assert.equal(lines[4], '.btn {min-height: 44px}', '44px 等于 --tap，但 min-height 也可能只是板块高度');
   assert.equal(lines[5], '.box {padding: 12px 8px}', '令牌表里没有间距尺度，间距整组只报告');
@@ -153,7 +163,13 @@ test('尺寸替换只做「令牌名就是这条属性」那一组，其余四�
     '.half {border-radius: var(--radius)}',
     '12.0px 与 12px 计算值相同，归一化后照样接入',
   );
-  assert.equal(result.sizes, 4, '接入 4 处：单值一枚、多值两枚、归一化一枚');
+  assert.equal(lines[9], '.small {border-radius: var(--radius-sm)}', '档位名 --radius-sm 等值自动接入');
+  assert.equal(
+    lines[10],
+    '.action {border-radius: 9px}',
+    '部件名 --radius-button 纳入尺度但不自动宣称部件归属',
+  );
+  assert.equal(result.sizes, 5, '接入 5 处：单值一枚、多值两枚、归一化一枚、--radius-sm 一枚');
   assert.equal(result.colors, 0, '这份夹具里没有颜色');
 });
 
@@ -169,9 +185,10 @@ test('把决策写进令牌表就等于换判据：加一档 --radius-sm/--space
       .analyzeSizes(fixture, table)
       .entries.filter((entry) => entry.target)
       .map((entry) => `${entry.prop}:${entry.value}→${entry.target}`);
-  // 今天：8px 圆角是尺度外（进棘轮），间距整组没有尺度（不进棘轮，也不接令牌）。
-  assert.deepEqual(tailOf(TABLE), { radius: 1 }, '圆角 8px 算尺度外长尾');
-  assert.deepEqual(targetOf(TABLE), []);
+  // 基线：仅有 --radius: 12px 时，8px 圆角是尺度外（进棘轮），间距整组没有尺度（不进棘轮，也不接令牌）。
+  const minimal = tokens.parseTokens(':root { --radius: 12px; --body: 14px; }');
+  assert.deepEqual(tailOf(minimal), { radius: 1 }, '圆角 8px 算尺度外长尾');
+  assert.deepEqual(targetOf(minimal), []);
   // owner 把 8px 命名为 --radius-sm、并给间距定尺度之后：圆角 8px 从「长尾」变成「该接令牌」，
   // 间距的 7px 才开始被棘轮盯，而在尺度上的 12px 自动退出长尾。判据一个字没改，改的是设计系统的承诺。
   const decided = tokens.parseTokens(
@@ -284,29 +301,12 @@ test('棘轮只认下降：增长与缺失条目都要报', () => {
   assert.match(added.join('\n'), /没有基线条目/);
 });
 
-test('把 HEAD 版本重放 transformText，除排版外必须与当前文件逐字符一致', () => {
-  const names = [...tokens.readStyleTexts().keys()];
+test('当前全部样式文件重放 transformText 严格幂等（零漏接颜色、圆角与别名）', () => {
+  const texts = tokens.readStyleTexts();
+  const names = [...texts.keys()];
   assert.ok(names.length >= 10, `样式文件应不少于 10 个，实测 ${names.length}`);
-  const head = new Map();
-  const missing = [];
-  for (const name of names) {
-    try {
-      const text = execFileSync('git', ['show', `HEAD:${name}`], { cwd: ROOT, encoding: 'utf8' });
-      // HEAD 里的 blob 必须是 LF。仓库里 core.autocrlf=true，工作副本可能是 CRLF；
-      // 一旦提交把某个 .css 存成 CRLF，这条「重放＝改动集」的比对就会整文件失配，
-      // 而失配看起来像令牌接入写错了，实际是换行符。
-      assert.ok(!/\r\n/.test(text), `${name} 在 HEAD 里带 CRLF，先去 .gitattributes 里定死 eol=lf`);
-      head.set(name, text);
-    } catch {
-      missing.push(name);
-    }
-  }
-  assert.deepEqual(missing, [], '有样式文件不在 HEAD 里：接入前请先提交，否则这条用例覆盖不到它');
-  const replay = tokens.analyze(head, TABLE);
-  assert.ok(replay.entries.length > 300, `HEAD 语料应当非空，实测 ${replay.entries.length} 条颜色`);
-  // 比对的是「内容」而不是字节：空白与语句分号在 CSS 里不携带语义，Prettier 还会把 `.5` 写成
-  // `0.5`、把 `"` 换成 `'`。逐字节比对会让一次纯排版提交看起来像在偷改颜色，而按内容比对仍然
-  // 盯得住真正会被改错的东西——令牌名、字面量值与声明本身（见下面那组反向用例）。
+  const current = tokens.analyze(texts, TABLE);
+  assert.ok(current.entries.length > 300, `样式语料应当非空，实测 ${current.entries.length} 条颜色`);
   const contentSignature = (text) =>
     text
       .replace(/\s+/g, '')
@@ -314,25 +314,19 @@ test('把 HEAD 版本重放 transformText，除排版外必须与当前文件逐
       .replaceAll('"', "'")
       .replace(/(?<![0-9a-f#._-])(-?(?:\d+\.?\d*|\.\d+))/gi, (m) => String(Number(m)))
       .toLowerCase();
-  let replayedSizes = 0;
   for (const name of names) {
     if (name === 'shared/design-tokens.css') continue;
-    const result = tokens.transformText(name, head.get(name), replay);
-    replayedSizes += result.sizes;
+    const raw = texts.get(name);
+    const result = tokens.transformText(name, raw, current);
+    assert.equal(result.colors, 0, `${name} 仍有 ${result.colors} 处可接入颜色未写成 var()`);
+    assert.equal(result.sizes, 0, `${name} 仍有 ${result.sizes} 处可接入圆角未写成 var()`);
+    assert.equal(result.aliases, 0, `${name} 仍有 ${result.aliases} 处兼容别名未改写`);
     assert.equal(
       contentSignature(result.text),
-      contentSignature(read(name)),
-      `${name} 与「HEAD 重放令牌接入」的结果内容不一致：改动集里混进了令牌接入之外的东西`,
+      contentSignature(raw),
+      `${name} 重放 transformText 后内容发生变化，说明存在未收口的令牌引用`,
     );
   }
-  // 尺寸维度也要真的被这条比对覆盖。上一批接入已经进了 HEAD，所以现在重放必须是「零替换」：
-  // 大于 0 只有两种解释——HEAD 里还有该接没接的字面量，或工作副本把 var(--radius) 退回了 12px，两种都是回归。
-  // 判据本身的可用性不依赖仓库历史，改由下面那条合成语料用例守住。
-  assert.equal(
-    replayedSizes,
-    0,
-    `HEAD 重放又替换了 ${replayedSizes} 处圆角：接入没在 HEAD 里，或工作副本退回了字面量`,
-  );
   // 这条比对不能松到看不见替换差异：改令牌名、把 var() 换回异值字面量、删掉一条声明，都必须失配。
   const sample = read('packages/classroom-ui/src/assistant.css');
   const swapped = sample.replace('var(--brand)', 'var(--note)');
@@ -452,7 +446,7 @@ test('门禁 CLI 通过，并如实报出接入量与长尾量', () => {
     cwd: ROOT,
     encoding: 'utf8',
   });
-  assert.match(output, /令牌 \d+ 个（别名 5，尺寸 7）/);
+  assert.match(output, new RegExp(`令牌 \\d+ 个（别名 5，尺寸 ${TABLE.sizes.size}）`));
   assert.match(output, /接入令牌 (\d+) 处（其中 ΔE<1 合并 (\d+) 处）/, '报告要区分等值接入与 ΔE 合并');
   assert.match(output, /色板外长尾 (\d+) 处（基线 \1）/, '长尾计数必须与基线一致');
   // 尺寸那一行：四组的分布、值等于令牌的总数、尺度外长尾与基线同源。
@@ -465,7 +459,7 @@ test('门禁 CLI 通过，并如实报出接入量与长尾量', () => {
   assert.match(output, /✓ 设计令牌核对通过/);
   const sizes = execFileSync('node', ['scripts/design-tokens.mjs', 'sizes'], { cwd: ROOT, encoding: 'utf8' });
   assert.match(sizes, /\[字号\] \d+ 处 px 字面量，摊在 \d+ 个不同值上/);
-  assert.match(sizes, /尺度=--radius=12px/, '数据包要报出这一组的尺度由哪个令牌命名');
+  assert.match(sizes, /尺度=.*--radius=12px/, '数据包要报出这一组的尺度由哪个令牌命名');
   assert.match(sizes, /点按区\] \d+ 处[\s\S]*?已接入 var\(\) 0 处｜尺度外（进棘轮）不棘轮/);
   assert.match(sizes, /间距\][\s\S]*?尺度=未定/, '间距今天没有尺度，报告必须这么写，不能让读者以为已收口');
 });

@@ -41,12 +41,12 @@ export function PrototypeApp({ route }: { route: Exclude<Route, { kind: 'legacy'
           email: profile.user.email,
           name: profile.user.name,
           role: '',
-          tenantId: '',
-          memberId: '',
+          tenantId: profile.session?.tenantId ?? '',
+          memberId: profile.session?.memberId ?? '',
           department: '',
           platformAdmin: profile.user.platformAdmin,
         },
-        '',
+        profile.csrf ?? '',
       );
       setMe(profile);
       setError('');
@@ -103,17 +103,16 @@ export function PrototypeApp({ route }: { route: Exclude<Route, { kind: 'legacy'
       </div>
     );
 
-  if (!me)
+  if (!me) {
+    if (!error) return <LoginPage />;
     return (
       <div className="login-page">
         <div className="login-panel">
           <h1>无法进入工作空间</h1>
-          <p>{error || '登录已失效，请重新登录。'}</p>
-          {error && (
-            <button type="button" className="button" onClick={() => void load()}>
-              重试
-            </button>
-          )}
+          <p>{error}</p>
+          <button type="button" className="button" onClick={() => void load()}>
+            重试
+          </button>
           <button type="button" className="button primary full-width" onClick={() => go('#/login')}>
             <LogIn size={17} />
             去登录
@@ -121,6 +120,7 @@ export function PrototypeApp({ route }: { route: Exclude<Route, { kind: 'legacy'
         </div>
       </div>
     );
+  }
 
   if (me.mustChangePassword) return <ChangePasswordGate forced onDone={() => void load()} />;
 

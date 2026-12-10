@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, KeyRound, Loader2, Lock, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
+import { TotpQrCode } from '@ola/classroom-ui/auth-form';
 import * as api from './api';
 import { Badge, Field } from './ui';
 
@@ -326,6 +327,7 @@ function TotpManager({
           </>
         ) : (
           <>
+            {otpauth && <TotpQrCode value={otpauth} />}
             <p style={{ wordBreak: 'break-all', fontFamily: 'monospace' }}>{secret}</p>
             <p className="muted" style={{ wordBreak: 'break-all' }}>
               {otpauth}

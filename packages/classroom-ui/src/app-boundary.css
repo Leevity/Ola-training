@@ -52,7 +52,7 @@
   padding: 10px 16px;
   transform: translateX(-50%);
   border-radius: var(--radius);
-  background: #fff5e7;
+  background: var(--warning-soft);
   box-shadow: 0 8px 24px #a5610926;
   color: var(--warning, #a56109);
   font-size: 12px;

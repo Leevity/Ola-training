@@ -58,7 +58,7 @@
   min-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface, #fff);
   color: var(--ink);
   font: inherit;
@@ -71,7 +71,7 @@
   gap: 6px;
   padding: 12px 14px;
   border: 1px solid var(--brand);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--brand-soft, #eaf2ff);
   color: var(--ink);
   font-size: 13px;
@@ -87,7 +87,7 @@
   margin-top: 4px;
   padding: 0 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--brand);
   color: var(--inverse);
   font: inherit;

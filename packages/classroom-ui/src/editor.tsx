@@ -6,6 +6,7 @@ import { applyEditorTransaction, createEditorHistory, redoEditorTransaction, und
 import { EMPTY_SELECTION, type Selection } from '@openmaic/editor/react';
 import { EditableSlideCanvasWithUI } from '@openmaic/editor/ui';
 import { ScenePlayer } from './player';
+import { Widget } from './widget';
 import { cleanScene, type ClassroomScene } from './safety';
 import { replaceSpeechActions } from './teaching';
 
@@ -37,7 +38,7 @@ export function ClassroomEditor({value,title,onChange,uploadAsset,listAssets,onB
     {q.options?.map(option=><label className="maic-field" key={option.value}><span>选项 {option.value}</span><input value={option.label} onChange={e=>replace({...scene,content:{...scene.content,questions:scene.content.questions.map(item=>item.id===q.id?{...item,options:item.options?.map(o=>o.value===option.value?{...o,label:e.target.value}:o)}:item)}})}/></label>)}
     <label className="maic-field"><span>参考答案（多个答案以英文逗号分隔）</span><input value={(q.answer||[]).join(',')} onChange={e=>replace({...scene,content:{...scene.content,questions:scene.content.questions.map(item=>item.id===q.id?{...item,answer:e.target.value.split(',').map(v=>v.trim()).filter(Boolean)}:item)}})}/></label>
     <label className="maic-field"><span>解析</span><textarea rows={2} value={q.analysis||''} onChange={e=>replace({...scene,content:{...scene.content,questions:scene.content.questions.map(item=>item.id===q.id?{...item,analysis:e.target.value}:item)}})}/></label>
-   </div>)}</div>:scene.type==='interactive'?<><label className="maic-field"><span>互动内容 HTML</span><textarea rows={12} value={scene.content.html||''} onChange={e=>replace({...scene,content:{...scene.content,html:e.target.value}})}/></label><p className="maic-hint">预览在隔离区域运行，不允许访问账号、资料接口和外部网络。</p></>:<ProjectEditor scene={scene} onChange={replace}/>}
+   </div>)}</div>:scene.type==='interactive'?<><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(280px, 1fr))',gap:16,alignItems:'start'}}><label className="maic-field"><span>互动内容 HTML（右侧实时沙箱预览）</span><textarea rows={14} value={scene.content.html||''} onChange={e=>replace({...scene,content:{...scene.content,html:e.target.value}})}/></label><div><span style={{display:'block',marginBottom:6,fontWeight:600}}>沙箱实时预览</span><Widget html={scene.content.html||''} title={scene.title}/></div></div><p className="maic-hint">预览在隔离区域运行，不允许访问账号、资料接口和外部网络。</p></>:<ProjectEditor scene={scene} onChange={replace}/>}
    <label className="maic-field"><span>讲解文字（每段空行分隔）</span><textarea rows={5} value={(scene.actions||[]).filter(a=>a.type==='speech').map(a=>a.text).join('\n\n')} onChange={e=>{
     replace({...scene,actions:replaceSpeechActions(scene.actions||[],e.target.value,randomId)});
    }}/></label>

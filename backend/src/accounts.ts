@@ -79,6 +79,8 @@ async function me(db: Queryable, a: Actor) {
     .rows[0];
   return {
     user: { id: a.accountId, email: a.email, name: a.name, platformAdmin: a.platformAdmin },
+    csrf: a.csrf,
+    session: { tenantId: a.tenantId, memberId: a.memberId },
     organizations,
     applications,
     joinRequests,
