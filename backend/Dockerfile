@@ -4,6 +4,11 @@ RUN corepack enable && corepack prepare pnpm@10.26.2 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY backend/ backend/
 COPY shared/ shared/
+# backend build runs `tsc --noEmit` over `tests` and `../shared`, which import
+# these two single files by relative path. They are not runtime deps, but the
+# typecheck needs them present in the build context.
+COPY admin/src/transport.ts admin/src/transport.ts
+COPY packages/learner-client/src/types.ts packages/learner-client/src/types.ts
 COPY OpenMAIC/packages/@openmaic/dsl/ OpenMAIC/packages/@openmaic/dsl/
 COPY OpenMAIC/packages/@openmaic/generation/ OpenMAIC/packages/@openmaic/generation/
 COPY OpenMAIC/lib/server/identity/types.ts OpenMAIC/lib/server/identity/types.ts
